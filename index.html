@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#08090C">
+  <meta name="description" content="Idea Dock: pantalla secundaria del PC con monitor CPU/RAM/GPU, música con carátula, procesos, agenda unificada y asistente de voz con IA.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Idea Dock · Pantalla Secundaria</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <!-- Pantalla de Bloqueo por Contraseña -->
+  <div id="auth-lock-overlay" class="auth-lock-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-lock-title">
+    <form id="auth-lock-form" class="bento-card lock-card" autocomplete="off">
+      <img src="./icon.svg" alt="Idea Dock" width="52" height="52" class="lock-logo">
+      <h1 id="auth-lock-title" class="lock-title">Acceso protegido</h1>
+      <p class="lock-subtitle">Introduce la contraseña para abrir Idea Dock en este dispositivo.</p>
+      <input id="auth-password-input" type="password" class="text-input" placeholder="Contraseña..." required autocomplete="current-password">
+      <label class="lock-remember-row">
+        <input id="auth-remember-check" type="checkbox" checked>
+        <span>Recordar en este dispositivo</span>
+      </label>
+      <div id="auth-error-msg" class="lock-error hidden" role="alert"></div>
+      <button type="submit" class="primary-btn lock-submit-btn">Desbloquear</button>
+    </form>
+  </div>
+
+  <div class="app-shell">
+    <!-- Barra superior fija -->
+    <header class="topbar bento-card">
+      <div class="topbar-clock-group">
+        <div class="clock-display" aria-label="Hora actual">
+          <span id="clock-hm" class="clock-hm">--:--</span><span id="clock-sec" class="clock-sec">:--</span>
+        </div>
+        <div class="date-brand">
+          <div class="brand-tag">Idea Dock</div>
+          <div id="date-display" class="date-display">Cargando fecha...</div>
+        </div>
+      </div>
+
+      <div class="topbar-status-group">
+        <div id="countdown-pill" class="status-pill countdown-pill" aria-live="polite">
+          <span class="pill-dot"></span>
+          <span id="countdown-text">Calculando agenda...</span>
+        </div>
+
+        <div id="sync-pill" class="status-pill sync-pill" title="Estado de sincronización">
+          <span class="pill-dot"></span>
+          <span id="sync-text">Sin configurar</span>
+        </div>
+
+        <button id="pc-pill" class="status-pill pc-pill hidden" type="button" title="Ir al Monitor del PC">
+          <span class="pill-dot"></span>
+          <span id="pc-text">PhoneBox</span>
+        </button>
+
+        <button id="lock-now-btn" class="icon-btn hidden" type="button" aria-label="Bloquear pantalla" title="Bloquear acceso">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+
+        <button id="fullscreen-btn" class="icon-btn" type="button" aria-label="Pantalla completa" title="Pantalla completa">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
+
+        <button id="open-settings-btn" class="icon-btn settings-btn" type="button" aria-label="Abrir ajustes" title="Ajustes">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Deck Deslizable Horizontal -->
+    <div class="deck-stage">
+      <button id="deck-prev-btn" class="deck-edge-btn deck-prev-btn" type="button" aria-label="Pantalla anterior">‹</button>
+      <button id="deck-next-btn" class="deck-edge-btn deck-next-btn" type="button" aria-label="Pantalla siguiente">›</button>
+
+      <main id="deck-viewport" class="deck-viewport" aria-label="Pantallas deslizables">
+        <!-- SLIDE 0: MONITOR PC -->
+        <section id="slide-monitor" class="deck-slide" data-slide="0" aria-labelledby="pc-heading">
+          <div id="pc-card" class="bento-card slide-card monitor-slide-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <h1 id="pc-heading" class="card-title">Monitor de Rendimiento PC</h1>
+                <span id="pc-card-badge" class="status-badge badge-finished">Desactivado</span>
+                <span id="pc-battery-badge" class="status-badge badge-upcoming hidden">--%</span>
+                <span id="pc-uptime" class="pc-uptime"></span>
+              </div>
+              <div class="pc-header-actions">
+                <button id="pc-disable-btn" class="ghost-btn btn-xs hidden" type="button">Desactivar</button>
+              </div>
+            </div>
+
+            <div id="pc-disabled-view" class="hero-empty-state">
+              <div class="hero-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
+              <h3>Conecta tu PC como pantalla secundaria</h3>
+              <p class="placeholder-text">Desactivado por defecto (0 peticiones de red). Ejecuta <code>iniciar-phonebox-pc.bat</code> en tu Windows y pulsa el botón para ver gráficos de CPU, RAM, GPU, música y procesos en tiempo real.</p>
+              <div class="pc-offline-actions">
+                <button id="pc-quick-enable-btn" class="primary-btn" type="button">Activar Monitor PC (localhost:8765)</button>
+                <button id="pc-open-settings-btn" class="secondary-btn" type="button">Configurar IP del móvil</button>
+              </div>
+            </div>
+
+            <div id="pc-offline-view" class="hero-empty-state hidden">
+              <div class="hero-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+              </div>
+              <h3>PC apagado o sin conexión</h3>
+              <p class="placeholder-text">No hay respuesta del agente PhoneBox. Comprueba que <code>iniciar-phonebox-pc.bat</code> esté abierto y que tu móvil esté en la misma red o Tailscale.</p>
+              <button id="pc-retry-btn" class="primary-btn" type="button">Reintentar conexión</button>
+            </div>
+
+            <div id="pc-online-view" class="monitor-online-layout hidden">
+              <div class="gauges-grid">
+                <!-- 1. CPU -->
+                <article class="gauge-card">
+                  <div class="gauge-header">
+                    <span class="gauge-label">CPU</span>
+                    <span id="metric-cpu-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual">
+                    <div class="ring-wrap">
+                      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                        <circle id="ring-cpu" class="ring-progress level-low" cx="60" cy="60" r="48"></circle>
+                      </svg>
+                      <div id="metric-cpu-val" class="ring-value">0%</div>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-cpu" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-cpu-area" class="spark-area" fill="url(#grad-cpu)" d=""></path>
+                      <path id="spark-cpu-line" class="spark-line stroke-cpu" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+
+                <!-- 2. RAM -->
+                <article class="gauge-card">
+                  <div class="gauge-header">
+                    <span class="gauge-label">RAM</span>
+                    <span id="metric-ram-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual">
+                    <div class="ring-wrap">
+                      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                        <circle id="ring-ram" class="ring-progress level-low" cx="60" cy="60" r="48"></circle>
+                      </svg>
+                      <div id="metric-ram-val" class="ring-value">0%</div>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-ram" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#818CF8" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-ram-area" class="spark-area" fill="url(#grad-ram)" d=""></path>
+                      <path id="spark-ram-line" class="spark-line stroke-ram" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+
+                <!-- 3. Disco -->
+                <article class="gauge-card">
+                  <div class="gauge-header">
+                    <span class="gauge-label">Disco</span>
+                    <span id="metric-disk-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual">
+                    <div class="ring-wrap">
+                      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                        <circle id="ring-disk" class="ring-progress level-low" cx="60" cy="60" r="48"></circle>
+                      </svg>
+                      <div id="metric-disk-val" class="ring-value">0%</div>
+                    </div>
+                    <div id="metric-disk-space" class="gauge-footnote">-</div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-disk" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-disk-area" class="spark-area" fill="url(#grad-disk)" d=""></path>
+                      <path id="spark-disk-line" class="spark-line stroke-disk" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+
+                <!-- 4. Wi-Fi / Red -->
+                <article class="gauge-card">
+                  <div class="gauge-header">
+                    <span class="gauge-label">Wi-Fi / Red</span>
+                    <span id="metric-net-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual net-visual">
+                    <div class="net-readout">
+                      <div class="net-stat">
+                        <span class="net-dir net-down">↓ Descarga</span>
+                        <span id="metric-net-rx" class="net-val">0 KB/s</span>
+                      </div>
+                      <div class="net-stat">
+                        <span class="net-dir net-up">↑ Subida</span>
+                        <span id="metric-net-tx" class="net-val">0 KB/s</span>
+                      </div>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-net" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-net-area" class="spark-area" fill="url(#grad-net)" d=""></path>
+                      <path id="spark-net-line" class="spark-line stroke-net" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+
+                <!-- 5. GPU 0 -->
+                <article id="card-gpu-0" class="gauge-card">
+                  <div class="gauge-header">
+                    <span id="label-gpu-0" class="gauge-label">GPU 0</span>
+                    <span id="metric-gpu0-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual">
+                    <div class="ring-wrap">
+                      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                        <circle id="ring-gpu-0" class="ring-progress level-low" cx="60" cy="60" r="48"></circle>
+                      </svg>
+                      <div id="metric-gpu0-val" class="ring-value">0%</div>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-gpu0" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#14B8A6" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-gpu0-area" class="spark-area" fill="url(#grad-gpu0)" d=""></path>
+                      <path id="spark-gpu0-line" class="spark-line stroke-gpu0" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+
+                <!-- 6. GPU 1 -->
+                <article id="card-gpu-1" class="gauge-card">
+                  <div class="gauge-header">
+                    <span id="label-gpu-1" class="gauge-label">GPU 1</span>
+                    <span id="metric-gpu1-sub" class="gauge-sub">-</span>
+                  </div>
+                  <div class="gauge-visual">
+                    <div class="ring-wrap">
+                      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                        <circle id="ring-gpu-1" class="ring-progress level-low" cx="60" cy="60" r="48"></circle>
+                      </svg>
+                      <div id="metric-gpu1-val" class="ring-value">0%</div>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="grad-gpu1" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#10B981" stop-opacity="0.38"/>
+                          <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="spark-gpu1-area" class="spark-area" fill="url(#grad-gpu1)" d=""></path>
+                      <path id="spark-gpu1-line" class="spark-line stroke-gpu1" d=""></path>
+                    </svg>
+                  </div>
+                </article>
+              </div>
+
+              <div class="monitor-procs-strip">
+                <div class="top-procs-header">
+                  <span class="media-section-title">Top procesos por memoria</span>
+                  <button id="goto-processes-btn" class="secondary-btn btn-xs" type="button">Ver todos →</button>
+                </div>
+                <div id="top-processes-list" class="top-procs-chips"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 1: MÚSICA / NOW PLAYING -->
+        <section id="slide-music" class="deck-slide" data-slide="1" aria-labelledby="music-heading">
+          <div class="bento-card slide-card music-slide-card">
+            <div id="media-ambient-bg" class="media-ambient-bg"></div>
+
+            <div id="music-offline-view" class="hero-empty-state">
+              <div class="hero-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <h2 id="music-heading" class="card-title">Control de Música del PC</h2>
+              <p id="music-offline-msg" class="placeholder-text">Conecta PhoneBox para ver la carátula de Spotify/YouTube/Windows, el progreso de la pista y controlar reproducción y volumen desde aquí.</p>
+              <div class="pc-offline-actions">
+                <button id="music-quick-enable-btn" class="primary-btn" type="button">Activar Monitor PC</button>
+                <button id="music-open-settings-btn" class="secondary-btn" type="button">Configurar IP</button>
+              </div>
+            </div>
+
+            <div id="music-online-view" class="music-stage hidden">
+              <div class="music-cover-col">
+                <div class="album-art-frame">
+                  <img id="media-cover-img" class="album-art-img hidden" alt="Carátula de la canción actual">
+                  <div id="media-cover-fallback" class="album-art-fallback" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" width="68" height="68" fill="none" stroke="currentColor" stroke-width="2.5">
+                      <circle cx="32" cy="32" r="24" opacity="0.35"></circle>
+                      <circle cx="32" cy="32" r="8" opacity="0.6"></circle>
+                      <path d="M28 42V22l18-4v20" stroke-linecap="round" stroke-linejoin="round"></path>
+                      <circle cx="24" cy="42" r="4"></circle>
+                      <circle cx="42" cy="38" r="4"></circle>
+                    </svg>
+                  </div>
+                  <span id="media-app-pill" class="media-app-pill hidden">Windows</span>
+                </div>
+              </div>
+
+              <div class="music-info-col">
+                <div class="music-meta-top">
+                  <div id="media-eq" class="media-eq" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span>
+                  </div>
+                  <span id="media-status-badge" class="status-badge badge-finished">Sin reproducción</span>
+                </div>
+
+                <div class="music-titles">
+                  <h2 id="media-title" class="music-track-title">Sin pista activa</h2>
+                  <p id="media-artist" class="music-track-artist">Control global de Windows</p>
+                  <p id="media-album" class="music-track-album"></p>
+                </div>
+
+                <div id="media-progress-wrap" class="media-progress-wrap hidden">
+                  <div class="media-progress-bar">
+                    <div id="media-progress-fill" class="media-progress-fill" style="width: 0%"></div>
+                  </div>
+                  <div class="media-progress-times">
+                    <span id="media-time-cur">0:00</span>
+                    <span id="media-time-dur">0:00</span>
+                  </div>
+                </div>
+
+                <div class="music-transport-row" role="group" aria-label="Controles de reproducción">
+                  <button type="button" class="transport-btn" data-media-action="prev" title="Anterior" aria-label="Pista anterior">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button id="media-play-pause-btn" type="button" class="transport-btn transport-btn-main" data-media-action="play_pause" title="Reproducir" aria-label="Reproducir">
+                    <svg id="media-play-icon" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="media-pause-icon" class="hidden" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                  </button>
+                  <button type="button" class="transport-btn" data-media-action="next" title="Siguiente" aria-label="Siguiente pista">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
+                </div>
+
+                <div class="music-volume-box" role="group" aria-label="Volumen exclusivo de la app de música">
+                  <div class="music-vol-header">
+                    <span id="media-vol-label" class="media-vol-label">Volumen de la app de música</span>
+                  </div>
+                  <div class="music-volume-row">
+                    <button type="button" class="vol-btn" data-media-action="vol_down" title="Bajar volumen de la app" aria-label="Bajar volumen de la app">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                    </button>
+                    <button type="button" class="vol-btn" data-media-action="mute" title="Silenciar solo la app" aria-label="Silenciar solo la app">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+                    </button>
+                    <input id="media-vol-slider" type="range" class="vol-slider" min="0" max="100" value="100" aria-label="Nivel de volumen de la app de música">
+                    <button type="button" class="vol-btn" data-media-action="vol_up" title="Subir volumen de la app" aria-label="Subir volumen de la app">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Playlists recientes / rápidas -->
+            <div id="playlists-section" class="playlists-section">
+              <div class="playlists-header">
+                <span class="media-section-title">Playlists recientes y rápidas</span>
+                <div class="playlists-header-actions">
+                  <button id="spotify-connect-btn" class="ghost-btn btn-xs" type="button" title="Sincronizar tus playlists reales desde Spotify">Conectar Spotify</button>
+                  <button id="toggle-add-playlist-btn" class="secondary-btn btn-xs" type="button">+ Playlist</button>
+                </div>
+              </div>
+              <form id="add-playlist-form" class="inline-add-form hidden" autocomplete="off">
+                <input id="playlist-name-input" type="text" class="text-input" placeholder="Nombre (ej. Gym, Lo-Fi...)">
+                <input id="playlist-url-input" type="text" class="text-input" placeholder="Pega enlace de Spotify o YouTube Music..." required>
+                <button type="submit" class="primary-btn btn-xs">Guardar</button>
+              </form>
+              <div id="playlists-strip" class="playlists-strip" aria-label="Selector de playlists"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 2: DISCORD VOZ -->
+        <section id="slide-discord" class="deck-slide" data-slide="2" aria-labelledby="discord-heading">
+          <div class="bento-card slide-card discord-slide-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <h2 id="discord-heading" class="card-title">Discord · Llamada de Voz</h2>
+                <span id="discord-status-badge" class="status-badge badge-finished">Sin conectar</span>
+              </div>
+              <div class="pc-header-actions">
+                <button id="discord-demo-btn" class="secondary-btn btn-xs" type="button">Vista Demo</button>
+                <button id="discord-setup-btn" class="ghost-btn btn-xs" type="button">Configurar</button>
+              </div>
+            </div>
+
+            <div id="discord-call-stage" class="discord-stage">
+              <div class="discord-call-banner">
+                <div>
+                  <div id="discord-guild-name" class="discord-guild-name">Discord Desktop</div>
+                  <div id="discord-channel-name" class="discord-channel-name">Sin llamada activa</div>
+                </div>
+                <span id="discord-participants-count" class="status-badge badge-upcoming">0 en voz</span>
+              </div>
+
+              <div id="discord-participants" class="discord-participants-grid" aria-live="polite">
+                <p class="placeholder-text">Cuando entres en un canal de voz con Discord RPC autorizado (o actives Vista Demo), verás aquí a los participantes brillando en verde al hablar.</p>
+              </div>
+
+              <div class="discord-call-controls" role="group" aria-label="Controles de llamada de Discord">
+                <button id="discord-mute-btn" type="button" class="discord-ctrl-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  <span id="discord-mute-label">Silenciar</span>
+                </button>
+                <button id="discord-deaf-btn" type="button" class="discord-ctrl-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                  <span id="discord-deaf-label">Ensordecer</span>
+                </button>
+                <button id="discord-leave-btn" type="button" class="discord-ctrl-btn discord-leave-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+                  <span>Salir</span>
+                </button>
+              </div>
+
+              <div id="discord-channels-section" class="discord-channels-section">
+                <div class="playlists-header">
+                  <span class="media-section-title">Cambiar a otro canal de voz</span>
+                  <button id="toggle-add-channel-btn" class="secondary-btn btn-xs" type="button">+ Canal</button>
+                </div>
+                <form id="add-channel-form" class="inline-add-form hidden" autocomplete="off">
+                  <input id="discord-ch-name-input" type="text" class="text-input" placeholder="Nombre del canal (ej. General, Ranked...)" required>
+                  <input id="discord-ch-url-input" type="text" class="text-input" placeholder="Enlace del canal: https://discord.com/channels/..." required>
+                  <button type="submit" class="primary-btn btn-xs">Añadir</button>
+                </form>
+                <div id="discord-channels-list" class="discord-channels-list"></div>
+              </div>
+
+              <p id="discord-rpc-hint" class="field-hint discord-rpc-hint">Silenciar y Ensordecer funcionan al instante mediante atajos globales de Discord (<code>Ctrl+Shift+M</code> / <code>Ctrl+Shift+D</code>). Para ver participantes y brillo verde en vivo necesitas una app con permisos Discord RPC en Ajustes.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 3: PROCESOS DEL PC -->
+        <section id="slide-processes" class="deck-slide" data-slide="3" aria-labelledby="processes-heading">
+          <div class="bento-card slide-card processes-slide-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <h2 id="processes-heading" class="card-title">Procesos en ejecución</h2>
+                <span id="proc-count-badge" class="status-badge badge-upcoming">0 procesos</span>
+              </div>
+              <div class="proc-header-actions">
+                <button id="proc-refresh-btn" class="icon-btn" type="button" aria-label="Refrescar procesos" title="Actualizar procesos">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <polyline points="1 20 1 14 7 14"></polyline>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="proc-toolbar">
+              <input id="proc-search-input" type="search" class="text-input" placeholder="Buscar proceso, PID o título de ventana..." aria-label="Filtrar procesos">
+              <button id="proc-apps-only-btn" class="secondary-btn btn-sm" type="button" title="Mostrar solo programas con ventana abierta">Solo apps abiertas</button>
+              <select id="proc-sort-select" class="text-input proc-sort-select" aria-label="Ordenar procesos">
+                <option value="memMB">Ordenar por RAM</option>
+                <option value="cpuPercent">Ordenar por CPU %</option>
+                <option value="name">Ordenar por Nombre</option>
+                <option value="pid">Ordenar por PID</option>
+              </select>
+            </div>
+
+            <div id="proc-offline-view" class="hero-empty-state">
+              <div class="hero-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </div>
+              <p class="placeholder-text">Activa el Monitor PC y conecta tu ordenador para inspeccionar todos los procesos en ejecución.</p>
+              <button id="proc-quick-enable-btn" class="primary-btn btn-sm" type="button">Activar Monitor PC</button>
+            </div>
+
+            <div id="proc-table-wrap" class="proc-table-wrap hidden">
+              <table class="proc-table">
+                <thead>
+                  <tr>
+                    <th>Proceso</th>
+                    <th>PID</th>
+                    <th>CPU %</th>
+                    <th>RAM</th>
+                    <th>Ventana</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="processes-tbody"></tbody>
+              </table>
+              <div id="proc-show-all-wrap" class="proc-show-all-wrap hidden">
+                <button id="proc-show-all-btn" class="ghost-btn btn-xs" type="button">Mostrar todos</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 4: AGENDA UNIFICADA -->
+        <section id="slide-agenda" class="deck-slide" data-slide="4" aria-labelledby="agenda-heading">
+          <div class="bento-card slide-card agenda-card">
+            <div class="card-header agenda-header">
+              <div class="card-title-wrap">
+                <h2 id="agenda-heading" class="card-title">Agenda · Hoy y próximos 3 días</h2>
+                <span id="demo-badge" class="demo-badge hidden">Modo Demo</span>
+              </div>
+
+              <div class="agenda-controls">
+                <div class="filter-pills" role="group" aria-label="Filtrar calendario">
+                  <button type="button" class="filter-pill is-active" data-filter="all">Todos</button>
+                  <button type="button" class="filter-pill filter-apple" data-filter="apple">
+                    <span class="source-dot apple-dot"></span>Apple
+                  </button>
+                  <button type="button" class="filter-pill filter-teams" data-filter="teams">
+                    <span class="source-dot teams-dot"></span>Teams
+                  </button>
+                </div>
+
+                <div class="refresh-group">
+                  <span class="auto-refresh-label">Auto 5 min</span>
+                  <button id="refresh-btn" class="icon-btn refresh-btn" type="button" aria-label="Actualizar calendarios" title="Refrescar agenda ahora">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <polyline points="1 20 1 14 7 14"></polyline>
+                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div id="agenda-errors" class="agenda-errors hidden" role="alert"></div>
+
+            <div id="agenda-list" class="agenda-list" aria-live="polite">
+              <!-- Renderizado dinámicamente -->
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 5: ASISTENTE IA Y NOTAS -->
+        <section id="slide-ai" class="deck-slide" data-slide="5" aria-label="Asistente IA y Notas">
+          <div class="ai-slide-grid">
+            <div class="ai-slide-left">
+              <section class="bento-card summary-card" aria-labelledby="summary-heading">
+                <div class="card-header">
+                  <h2 id="summary-heading" class="card-title">Resumen Inteligente del Día</h2>
+                  <button id="generate-summary-btn" class="primary-btn btn-sm" type="button">
+                    <span class="btn-label">Generar resumen</span>
+                  </button>
+                </div>
+                <div id="summary-output" class="summary-output">
+                  <p class="placeholder-text">Pulsa «Generar resumen» para obtener huecos libres, reuniones clave y prioridades de hoy.</p>
+                </div>
+              </section>
+
+              <section class="bento-card notes-card" aria-labelledby="notes-heading">
+                <div class="card-header">
+                  <h2 id="notes-heading" class="card-title">Notas Rápidas</h2>
+                  <div class="notes-actions">
+                    <span id="notes-status" class="notes-status">Guardado local</span>
+                    <button id="clear-notes-btn" class="ghost-btn btn-xs" type="button" title="Borrar notas">Borrar</button>
+                  </div>
+                </div>
+                <textarea id="quick-notes" class="notes-textarea" placeholder="Anota ideas rápidas, enlaces o tareas del día... Se guardan automáticamente en este navegador."></textarea>
+              </section>
+            </div>
+
+            <section class="bento-card assistant-card" aria-labelledby="assistant-heading">
+              <div class="card-header">
+                <h2 id="assistant-heading" class="card-title">Asistente de Voz y Chat IA</h2>
+                <div class="assistant-header-actions">
+                  <label class="tts-toggle" title="Activar o silenciar lectura en voz alta">
+                    <input id="tts-toggle-input" type="checkbox" checked>
+                    <span class="switch-track"></span>
+                    <span class="tts-label">Voz</span>
+                  </label>
+                  <button id="clear-chat-btn" class="ghost-btn btn-xs" type="button" title="Limpiar conversación">Limpiar</button>
+                </div>
+              </div>
+
+              <div class="voice-hero">
+                <button id="mic-btn" class="mic-btn" type="button" aria-label="Hablar con el asistente">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                  </svg>
+                  <span id="mic-btn-text">Pulsa para hablar</span>
+                </button>
+                <div id="mic-interim" class="mic-interim hidden" aria-live="polite"></div>
+              </div>
+
+              <div id="chat-messages" class="chat-messages" aria-live="polite">
+                <p class="placeholder-text">Pregunta por tus reuniones, huecos libres o prepara tu próximo bloque de trabajo.</p>
+              </div>
+
+              <form id="chat-form" class="chat-form" autocomplete="off">
+                <input id="chat-input" type="text" class="text-input" placeholder="Escribe una consulta si estás sin micrófono..." aria-label="Consulta para la IA">
+                <button id="chat-send-btn" class="primary-btn btn-sm" type="submit">Enviar</button>
+              </form>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Barra inferior de navegación tipo dock -->
+    <nav class="deck-dock" aria-label="Navegación entre pantallas">
+      <button type="button" class="dock-tab is-active" data-slide-target="0">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span class="dock-label">Monitor</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="1">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span class="dock-label">Música</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="2">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        <span class="dock-label">Discord</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="3">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="dock-label">Procesos</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="4">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span class="dock-label">Agenda</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="5">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+        <span class="dock-label">IA & Notas</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal de Ajustes -->
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form" class="settings-form" method="dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="settings-title" class="modal-title">Ajustes de Idea Dock</h2>
+          <p class="modal-subtitle">Privacidad 100% local: tus URLs y claves se guardan únicamente en el <code>localStorage</code> de este navegador.</p>
+        </div>
+        <button id="close-settings-btn" class="icon-btn" type="button" aria-label="Cerrar ajustes">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-section">
+          <h3 class="section-label">Calendarios (.ics privados)</h3>
+          <label class="field">
+            <span class="field-label">URL de Apple Calendar (<code>APPLE_ICS_URL</code>)</span>
+            <input id="cfg-apple-url" type="url" class="text-input" placeholder="webcal://p01-caldav.icloud.com/published/2/..." autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">URL de Microsoft Teams / Outlook (<code>TEAMS_ICS_URL</code>)</span>
+            <input id="cfg-teams-url" type="url" class="text-input" placeholder="https://outlook.office365.com/owa/calendar/.../reachcalendar.ics" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">Proxy CORS de respaldo (<code>CORS_PROXY_URL</code>)</span>
+            <input id="cfg-cors-proxy" type="url" class="text-input" placeholder="https://api.allorigins.win/raw?url=" autocomplete="off">
+            <span class="field-hint">Solo se usa si la descarga directa falla por CORS. Se concatena con <code>encodeURIComponent(url)</code>.</span>
+          </label>
+        </div>
+
+        <fieldset class="form-section">
+          <legend class="section-label">Configuración de IA (OpenAI / OpenRouter)</legend>
+          <label class="field">
+            <span class="field-label">Endpoint base (<code>LLM_BASE_URL</code>)</span>
+            <input id="cfg-llm-base" type="url" class="text-input" placeholder="https://openrouter.ai/api/v1" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">API Key (<code>LLM_API_KEY</code>)</span>
+            <div class="password-wrap">
+              <input id="cfg-llm-key" type="password" class="text-input" placeholder="sk-or-v1-..." autocomplete="new-password">
+              <button id="toggle-key-btn" class="ghost-btn btn-xs" type="button" aria-label="Mostrar u ocultar clave">Mostrar</button>
+            </div>
+          </label>
+          <label class="field">
+            <span class="field-label">Modelo (<code>LLM_MODEL</code>)</span>
+            <input id="cfg-llm-model" type="text" class="text-input" placeholder="google/gemini-2.5-flash" autocomplete="off">
+          </label>
+        </fieldset>
+
+        <details id="phonebox-details" class="collapsible-section">
+          <summary class="collapsible-summary">
+            <span>Conexión PC / PhoneBox (Opcional - Futuro)</span>
+            <span class="chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="collapsible-content">
+            <p class="field-hint">Desactivado por defecto. Mientras esté apagado, no se realiza ninguna petición a la red local.</p>
+            <label class="switch-row">
+              <span>Activar conexión local con PhoneBox</span>
+              <span class="switch-control">
+                <input id="cfg-phonebox-enabled" type="checkbox">
+                <span class="switch-track"></span>
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">IP / Puerto de PhoneBox</span>
+              <input id="cfg-phonebox-url" type="url" class="text-input" placeholder="http://localhost:8765 (o http://100.x.y.z:8765)" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Token opcional (<code>PHONEBOX_TOKEN</code>)</span>
+              <input id="cfg-phonebox-token" type="password" class="text-input" placeholder="Opcional: solo si arrancaste el agente con token" autocomplete="new-password">
+            </label>
+          </div>
+        </details>
+
+        <details id="integrations-details" class="collapsible-section">
+          <summary class="collapsible-summary">
+            <span>Spotify y Discord (Opcional)</span>
+            <span class="chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="collapsible-content">
+            <label class="field">
+              <span class="field-label">Spotify Client ID (<code>SPOTIFY_CLIENT_ID</code> · PKCE sin secreto)</span>
+              <input id="cfg-spotify-client-id" type="text" class="text-input" placeholder="Opcional: para cargar tus playlists recientes automáticamente" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Discord Client ID (<code>DISCORD_CLIENT_ID</code> · RPC local)</span>
+              <input id="cfg-discord-client-id" type="text" class="text-input" placeholder="Opcional: ID de tu app en Discord Developer Portal" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Discord Client Secret (<code>DISCORD_CLIENT_SECRET</code>)</span>
+              <input id="cfg-discord-client-secret" type="password" class="text-input" placeholder="Opcional: solo para autorizar RPC en tu agente local" autocomplete="new-password">
+            </label>
+            <div class="hotkey-grid">
+              <label class="field">
+                <span class="field-label">Atajo Silenciar</span>
+                <input id="cfg-discord-mute-hotkey" type="text" class="text-input" placeholder="Ctrl+Shift+M" autocomplete="off">
+              </label>
+              <label class="field">
+                <span class="field-label">Atajo Ensordecer</span>
+                <input id="cfg-discord-deaf-hotkey" type="text" class="text-input" placeholder="Ctrl+Shift+D" autocomplete="off">
+              </label>
+              <label class="field">
+                <span class="field-label">Atajo Salir (opcional)</span>
+                <input id="cfg-discord-leave-hotkey" type="text" class="text-input" placeholder="Ctrl+Shift+L" autocomplete="off">
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details id="security-details" class="collapsible-section">
+          <summary class="collapsible-summary">
+            <span>Seguridad y Contraseña de Acceso</span>
+            <span class="chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="collapsible-content">
+            <p class="field-hint">En una web estática (GitHub Pages), la contraseña bloquea la vista y recuerda el dispositivo en <code>localStorage</code>. Para proteger de verdad tu PC si expones PhoneBox, combina esto con <code>PHONEBOX_TOKEN</code> arriba.</p>
+            <label class="field">
+              <span class="field-label">Nueva contraseña</span>
+              <input id="cfg-lock-password" type="password" class="text-input" placeholder="Introduce una contraseña..." autocomplete="new-password">
+            </label>
+            <div class="security-actions">
+              <button id="set-local-lock-btn" class="secondary-btn btn-sm" type="button">Activar bloqueo en este navegador</button>
+              <button id="clear-local-lock-btn" class="ghost-btn btn-sm" type="button">Quitar bloqueo local</button>
+              <button id="gen-github-hash-btn" class="primary-btn btn-sm" type="button">Generar hash para GitHub Pages</button>
+            </div>
+            <div id="github-hash-box" class="hash-output-box hidden">
+              <span class="field-hint">Pega esta línea en <code>js/auth-config.js</code> antes de subir a GitHub:</span>
+              <code id="github-hash-output"></code>
+            </div>
+          </div>
+        </details>
+
+        <div class="utility-bar">
+          <button id="load-demo-btn" class="secondary-btn" type="button">Cargar datos de prueba (Modo Demo)</button>
+          <div class="json-actions">
+            <button id="export-json-btn" class="ghost-btn" type="button">Exportar JSON</button>
+            <button id="import-json-btn" class="ghost-btn" type="button">Importar JSON</button>
+            <input id="import-json-input" type="file" accept=".json,application/json" class="hidden">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="cancel-settings-btn" class="ghost-btn" type="button">Cancelar</button>
+        <button id="save-settings-btn" class="primary-btn" type="submit">Guardar y sincronizar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
