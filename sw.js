@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ideadock-shell-v19';
+const CACHE_NAME = 'ideadock-shell-v20';
 
 const SHELL_ASSETS = [
   './',

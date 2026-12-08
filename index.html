@@ -565,8 +565,79 @@
           </div>
         </section>
 
-        <!-- SLIDE 3: LANZADOR DE APPS -->
-        <section id="slide-apps" class="deck-slide" data-slide="3" aria-labelledby="apps-heading">
+        <!-- SLIDE 3: DISCORD VOZ -->
+        <section id="slide-discord" class="deck-slide" data-slide="3" aria-labelledby="discord-heading">
+          <div class="bento-card slide-card discord-slide-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <h2 id="discord-heading" class="card-title">Discord · Voz</h2>
+                <span id="discord-status-badge" class="status-badge badge-finished">Sin conectar</span>
+              </div>
+              <div class="pc-header-actions">
+                <button id="discord-refresh-btn" class="icon-btn" type="button" aria-label="Actualizar Discord" title="Actualizar Discord">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <polyline points="1 20 1 14 7 14"></polyline>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="discord-offline-view" class="hero-empty-state">
+              <div class="hero-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              </div>
+              <p class="placeholder-text">Conecta App Dock PC para ver quién habla en tu canal de voz de Discord y controlar silenciar, ensordecer o cambiar de canal.</p>
+              <button id="discord-quick-enable-btn" class="primary-btn btn-sm" type="button">Activar conexión PC</button>
+            </div>
+
+            <div id="discord-call-stage" class="discord-stage hidden">
+              <div class="discord-call-banner">
+                <div>
+                  <div id="discord-guild-name" class="discord-guild-name">Discord Desktop</div>
+                  <div id="discord-channel-name" class="discord-channel-name">Sin llamada activa</div>
+                </div>
+                <span id="discord-participants-count" class="status-badge badge-upcoming">0 en voz</span>
+              </div>
+
+              <div id="discord-participants" class="discord-participants-grid" aria-live="polite">
+                <p class="placeholder-text">Entra en un canal de voz en Discord Desktop para ver aquí a los participantes en directo.</p>
+              </div>
+
+              <div class="discord-call-controls" role="group" aria-label="Controles de llamada de Discord">
+                <button id="discord-mute-btn" type="button" class="discord-ctrl-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  <span id="discord-mute-label">Silenciar</span>
+                </button>
+                <button id="discord-deaf-btn" type="button" class="discord-ctrl-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                  <span id="discord-deaf-label">Ensordecer</span>
+                </button>
+                <button id="discord-leave-btn" type="button" class="discord-ctrl-btn discord-leave-btn">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+                  <span>Salir</span>
+                </button>
+              </div>
+
+              <div id="discord-channels-section" class="discord-channels-section">
+                <div class="playlists-header">
+                  <span class="media-section-title">Canales de voz</span>
+                  <button id="toggle-add-channel-btn" class="secondary-btn btn-xs" type="button">+ Canal</button>
+                </div>
+                <form id="add-channel-form" class="inline-add-form hidden" autocomplete="off">
+                  <input id="discord-ch-name-input" type="text" class="text-input" placeholder="Nombre del canal (ej. General...)" required>
+                  <input id="discord-ch-url-input" type="text" class="text-input" placeholder="https://discord.com/channels/..." required>
+                  <button type="submit" class="primary-btn btn-xs">Añadir</button>
+                </form>
+                <div id="discord-channels-list" class="discord-channels-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 4: LANZADOR DE APPS -->
+        <section id="slide-apps" class="deck-slide" data-slide="4" aria-labelledby="apps-heading">
           <div class="bento-card slide-card apps-slide-card">
             <div class="card-header">
               <div class="card-title-wrap">
@@ -596,8 +667,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 4: PROCESOS DEL PC -->
-        <section id="slide-processes" class="deck-slide" data-slide="4" aria-labelledby="processes-heading">
+        <!-- SLIDE 5: PROCESOS DEL PC -->
+        <section id="slide-processes" class="deck-slide" data-slide="5" aria-labelledby="processes-heading">
           <div class="bento-card slide-card processes-slide-card">
             <div class="card-header">
               <div class="card-title-wrap">
@@ -655,8 +726,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 5: AGENDA UNIFICADA -->
-        <section id="slide-agenda" class="deck-slide" data-slide="5" aria-labelledby="agenda-heading">
+        <!-- SLIDE 6: AGENDA UNIFICADA -->
+        <section id="slide-agenda" class="deck-slide" data-slide="6" aria-labelledby="agenda-heading">
           <div class="bento-card slide-card agenda-card">
             <div class="card-header agenda-header">
               <div class="card-title-wrap">
@@ -713,14 +784,18 @@
         <span class="dock-label">Música</span>
       </button>
       <button type="button" class="dock-tab" data-slide-target="3">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        <span class="dock-label">Discord</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="4">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span class="dock-label">Apps</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="4">
+      <button type="button" class="dock-tab" data-slide-target="5">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         <span class="dock-label">Procesos</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="5">
+      <button type="button" class="dock-tab" data-slide-target="6">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <span class="dock-label">Agenda</span>
       </button>

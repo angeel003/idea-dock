@@ -10,12 +10,14 @@ import {
   addCustomPcApp,
   deleteCustomPcApp,
   fetchAudioMixer,
+  fetchDiscordStatus,
   fetchMediaArtwork,
   fetchPcApps,
   fetchPcProcesses,
   killPcProcess,
   launchPcApp,
   openMediaUri,
+  sendDiscordAction,
   sendMediaControl,
   setAppVolume,
   setMasterVolume
@@ -38,6 +40,7 @@ import { fetchLyricsForTrack } from './lyrics-client.js';
 import { PUBLIC_ENCRYPTED_CONFIG, PUBLIC_LOCK_HASH, PUBLIC_LOCK_SALT } from './auth-config.js';
 
 const SETTINGS_STORAGE_KEY = 'ideadock_settings_v1';
+const DISCORD_CHANNELS_KEY = 'ideadock_discord_channels_v1';
 const LOCAL_LOCK_HASH_KEY = 'ideadock_local_lock_hash_v1';
 const UNLOCKED_HASH_LOCAL_KEY = 'ideadock_unlocked_hash_v1';
 const UNLOCKED_HASH_SESSION_KEY = 'ideadock_unlocked_hash_session_v1';
@@ -46,13 +49,14 @@ const VAULT_PBKDF2_ITERS = 200000;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 const RING_CIRCUMFERENCE = 2 * Math.PI * 48;
 const HISTORY_LIMIT = 30;
-const TOTAL_SLIDES = 6;
+const TOTAL_SLIDES = 7;
 const SLIDE_OVERVIEW = 0;
 const SLIDE_MONITOR = 1;
 const SLIDE_MUSIC = 2;
-const SLIDE_APPS = 3;
-const SLIDE_PROCESSES = 4;
-const SLIDE_AGENDA = 5;
+const SLIDE_DISCORD = 3;
+const SLIDE_APPS = 4;
+const SLIDE_PROCESSES = 5;
+const SLIDE_AGENDA = 6;
 const MAX_PROC_ROWS = 80;
 const PROTECTED_PROCESS_NAMES = new Set([
   'system', 'idle', 'registry', 'smss', 'csrss', 'wininit', 'winlogon',
@@ -85,6 +89,9 @@ const state = {
   processesTimerId: null,
   pcApps: [],
   appsLoaded: false,
+  discordTimerId: null,
+  discordLastStatus: null,
+  discordInFlight: false,
   spotifyPlaylists: [],
   isMediaPlaying: false,
   servicesStarted: false,
@@ -283,6 +290,25 @@ const dom = {
   playlistNameInput: document.getElementById('playlist-name-input'),
   playlistUrlInput: document.getElementById('playlist-url-input'),
   playlistsStrip: document.getElementById('playlists-strip'),
+  discordStatusBadge: document.getElementById('discord-status-badge'),
+  discordRefreshBtn: document.getElementById('discord-refresh-btn'),
+  discordOfflineView: document.getElementById('discord-offline-view'),
+  discordQuickEnableBtn: document.getElementById('discord-quick-enable-btn'),
+  discordCallStage: document.getElementById('discord-call-stage'),
+  discordGuildName: document.getElementById('discord-guild-name'),
+  discordChannelName: document.getElementById('discord-channel-name'),
+  discordParticipantsCount: document.getElementById('discord-participants-count'),
+  discordParticipants: document.getElementById('discord-participants'),
+  discordMuteBtn: document.getElementById('discord-mute-btn'),
+  discordMuteLabel: document.getElementById('discord-mute-label'),
+  discordDeafBtn: document.getElementById('discord-deaf-btn'),
+  discordDeafLabel: document.getElementById('discord-deaf-label'),
+  discordLeaveBtn: document.getElementById('discord-leave-btn'),
+  toggleAddChannelBtn: document.getElementById('toggle-add-channel-btn'),
+  addChannelForm: document.getElementById('add-channel-form'),
+  discordChNameInput: document.getElementById('discord-ch-name-input'),
+  discordChUrlInput: document.getElementById('discord-ch-url-input'),
+  discordChannelsList: document.getElementById('discord-channels-list'),
   appsStatusBadge: document.getElementById('apps-status-badge'),
   toggleAddAppBtn: document.getElementById('toggle-add-app-btn'),
   addAppForm: document.getElementById('add-app-form'),
@@ -450,6 +476,12 @@ function syncActiveSlideState(index) {
       startProcessesSlidePolling();
     } else {
       stopProcessesSlidePolling();
+    }
+
+    if (clamped === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED && state.pcConnected) {
+      startDiscordPolling();
+    } else {
+      stopDiscordPolling();
     }
 
     if (clamped === SLIDE_APPS && state.settings.PHONEBOX_ENABLED && state.pcConnected && !state.appsLoaded) {
@@ -1598,6 +1630,8 @@ function updatePcUi(status) {
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
     dom.procCountBadge.textContent = '0 procesos';
+    stopDiscordPolling();
+    setDiscordOfflineState('Desactivado');
     setAppsOfflineState('Desactivado');
     renderOverviewPerformance({ online: false, disabled: true });
     return;
@@ -1612,6 +1646,7 @@ function updatePcUi(status) {
     state.smoothMetrics.initialized = false;
     stopSmoothAnimLoop();
     stopProcessesSlidePolling();
+    stopDiscordPolling();
     if (dom.openMixerBtn) dom.openMixerBtn.classList.add('hidden');
 
     dom.pcPill.classList.add('is-offline');
@@ -1632,6 +1667,7 @@ function updatePcUi(status) {
 
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
+    setDiscordOfflineState('PC offline');
     setAppsOfflineState('PC offline');
     renderOverviewPerformance({ online: false, disabled: false });
     return;
@@ -1776,6 +1812,13 @@ function updatePcUi(status) {
   dom.procTableWrap.classList.remove('hidden');
   if (wasOffline) {
     loadPcApps();
+  }
+  if (wasOffline && state.activeSlide === SLIDE_DISCORD) {
+    startDiscordPolling();
+  } else if (dom.discordOfflineView && dom.discordCallStage) {
+    dom.discordOfflineView.classList.add('hidden');
+    dom.discordCallStage.classList.remove('hidden');
+    if (wasOffline) pollDiscordOnce();
   }
   if (wasOffline && state.activeSlide === SLIDE_PROCESSES) {
     startProcessesSlidePolling();
@@ -3011,6 +3054,267 @@ function initMixerEvents() {
   });
 }
 
+/* --- Discord Voz (RPC local verificado + canales rápidos) --- */
+function loadSavedDiscordChannels() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISCORD_CHANNELS_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDiscordChannels(list) {
+  localStorage.setItem(DISCORD_CHANNELS_KEY, JSON.stringify(list));
+}
+
+function setDiscordOfflineState(label) {
+  if (!dom.discordStatusBadge) return;
+  dom.discordStatusBadge.classList.remove('badge-active', 'badge-upcoming');
+  dom.discordStatusBadge.classList.add('badge-finished');
+  dom.discordStatusBadge.textContent = label || 'Sin conectar';
+  dom.discordOfflineView.classList.remove('hidden');
+  dom.discordCallStage.classList.add('hidden');
+}
+
+function renderDiscordUi(status) {
+  state.discordLastStatus = status || null;
+  if (!dom.discordStatusBadge) return;
+
+  if (!state.settings.PHONEBOX_ENABLED || !state.pcConnected) {
+    setDiscordOfflineState(state.settings.PHONEBOX_ENABLED ? 'PC offline' : 'Desactivado');
+    return;
+  }
+
+  dom.discordOfflineView.classList.add('hidden');
+  dom.discordCallStage.classList.remove('hidden');
+  dom.discordStatusBadge.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
+
+  if (!status?.running) {
+    dom.discordStatusBadge.classList.add('badge-finished');
+    dom.discordStatusBadge.textContent = 'Discord cerrado';
+  } else if (status.authorized && status.inCall) {
+    dom.discordStatusBadge.classList.add('badge-active');
+    dom.discordStatusBadge.textContent = 'En llamada (RPC)';
+  } else if (status.authorized) {
+    dom.discordStatusBadge.classList.add('badge-upcoming');
+    dom.discordStatusBadge.textContent = 'RPC conectado';
+  } else {
+    dom.discordStatusBadge.classList.add('badge-upcoming');
+    dom.discordStatusBadge.textContent = 'Discord activo';
+  }
+
+  const muted = Boolean(status?.voiceSettings?.mute);
+  const deaf = Boolean(status?.voiceSettings?.deaf);
+  dom.discordMuteBtn.classList.toggle('is-active-danger', muted);
+  dom.discordMuteLabel.textContent = muted ? 'Silenciado' : 'Silenciar';
+  dom.discordDeafBtn.classList.toggle('is-active-danger', deaf);
+  dom.discordDeafLabel.textContent = deaf ? 'Ensordecido' : 'Ensordecer';
+
+  if (status?.inCall && status.channel?.name) {
+    dom.discordGuildName.textContent = status.channel.guildName || 'Servidor de Discord';
+    dom.discordChannelName.textContent = `# ${status.channel.name}`;
+  } else {
+    dom.discordGuildName.textContent = status?.running ? 'Discord Desktop' : 'Discord cerrado';
+    dom.discordChannelName.textContent = status?.lastError || 'Sin llamada activa';
+  }
+
+  const participants = Array.isArray(status?.participants) ? status.participants : [];
+  dom.discordParticipantsCount.textContent = `${participants.length} en voz`;
+
+  const micOffSvg =
+    '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .67-.1 1.32-.27 1.93"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
+  const deafOffSvg =
+    '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+  if (participants.length === 0) {
+    dom.discordParticipants.innerHTML =
+      '<p class="placeholder-text">Entra en un canal de voz en Discord Desktop para ver aquí a los participantes en directo.</p>';
+  } else {
+    dom.discordParticipants.innerHTML = participants
+      .map((p) => {
+        const initials = String(p.username || 'U').trim().slice(0, 2).toUpperCase();
+        const avatar = isSafeHttpUrl(p.avatarUrl)
+          ? `<img class="discord-avatar-img" src="${escapeHtml(p.avatarUrl)}" alt="${escapeHtml(p.username)}">`
+          : `<span class="discord-avatar-initials">${escapeHtml(initials)}</span>`;
+
+        const badges = [];
+        if (p.mute || p.selfMute) {
+          badges.push(`<span class="discord-mini-badge is-muted" title="Silenciado">${micOffSvg}</span>`);
+        }
+        if (p.deaf || p.selfDeaf) {
+          badges.push(`<span class="discord-mini-badge is-deaf" title="Ensordecido">${deafOffSvg}</span>`);
+        }
+
+        return `
+          <div class="discord-user-card ${p.speaking ? 'is-speaking' : ''}">
+            <div class="discord-avatar-ring ${p.speaking ? 'is-speaking' : ''}">
+              ${avatar}
+              ${badges.length ? `<div class="discord-state-badges">${badges.join('')}</div>` : ''}
+            </div>
+            <span class="discord-user-name">${escapeHtml(p.username || 'Usuario')}</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  const rpcChannels = Array.isArray(status?.voiceChannels) ? status.voiceChannels : [];
+  const manualChannels = loadSavedDiscordChannels();
+  const parts = [];
+
+  for (const ch of rpcChannels) {
+    const isCurrent = status?.channel?.id && ch.id === status.channel.id;
+    parts.push(`
+      <button type="button" class="discord-channel-pill ${isCurrent ? 'is-current' : ''}" data-discord-channel-id="${escapeHtml(ch.id)}">
+        <span># ${escapeHtml(ch.name)}</span>
+      </button>
+    `);
+  }
+
+  for (const ch of manualChannels) {
+    parts.push(`
+      <div class="discord-channel-pill" data-discord-channel-url="${escapeHtml(ch.url)}" role="button" tabindex="0">
+        <span># ${escapeHtml(ch.name)}</span>
+        <button type="button" class="playlist-chip-del" data-del-discord-ch="${escapeHtml(ch.id)}" title="Eliminar" aria-label="Eliminar canal">×</button>
+      </div>
+    `);
+  }
+
+  dom.discordChannelsList.innerHTML =
+    parts.length > 0
+      ? parts.join('')
+      : '<span class="placeholder-text">Cuando estés en un servidor con voz verás sus canales aquí (o añade uno con + Canal).</span>';
+}
+
+async function pollDiscordOnce() {
+  if (state.discordInFlight || !state.settings.PHONEBOX_ENABLED || !state.pcConnected) return;
+  state.discordInFlight = true;
+  try {
+    const status = await fetchDiscordStatus(state.settings);
+    renderDiscordUi(status);
+  } finally {
+    state.discordInFlight = false;
+  }
+}
+
+function startDiscordPolling() {
+  pollDiscordOnce();
+  clearInterval(state.discordTimerId);
+  state.discordTimerId = setInterval(() => {
+    if (
+      state.activeSlide === SLIDE_DISCORD &&
+      !document.hidden &&
+      state.settings.PHONEBOX_ENABLED &&
+      state.pcConnected
+    ) {
+      pollDiscordOnce();
+    }
+  }, 900);
+}
+
+function stopDiscordPolling() {
+  if (state.discordTimerId) {
+    clearInterval(state.discordTimerId);
+    state.discordTimerId = null;
+  }
+}
+
+function initDiscordEvents() {
+  if (!dom.discordQuickEnableBtn) return;
+  dom.discordQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
+  dom.discordRefreshBtn.addEventListener('click', pollDiscordOnce);
+
+  dom.discordMuteBtn.addEventListener('click', async () => {
+    try {
+      await sendDiscordAction(state.settings, 'toggle_mute');
+      setTimeout(pollDiscordOnce, 250);
+    } catch (err) {
+      showToast(err.message || 'No se pudo cambiar silenciar.', 'error');
+    }
+  });
+
+  dom.discordDeafBtn.addEventListener('click', async () => {
+    try {
+      await sendDiscordAction(state.settings, 'toggle_deafen');
+      setTimeout(pollDiscordOnce, 250);
+    } catch (err) {
+      showToast(err.message || 'No se pudo cambiar ensordecer.', 'error');
+    }
+  });
+
+  dom.discordLeaveBtn.addEventListener('click', async () => {
+    try {
+      await sendDiscordAction(state.settings, 'leave');
+      showToast('Desconectado de la llamada.');
+      setTimeout(pollDiscordOnce, 350);
+    } catch (err) {
+      showToast(err.message || 'No se pudo salir de la llamada.', 'error');
+    }
+  });
+
+  dom.toggleAddChannelBtn.addEventListener('click', () => {
+    dom.addChannelForm.classList.toggle('hidden');
+    if (!dom.addChannelForm.classList.contains('hidden')) {
+      dom.discordChNameInput.focus();
+    }
+  });
+
+  dom.addChannelForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = dom.discordChNameInput.value.trim();
+    const rawUrl = dom.discordChUrlInput.value.trim();
+    const valid = /^(?:discord:\/\/|https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/channels\/)/i.test(rawUrl);
+    if (!name || !valid) {
+      showToast('Pega un enlace de canal de Discord válido (https://discord.com/channels/...).', 'error');
+      return;
+    }
+    const list = loadSavedDiscordChannels();
+    list.push({ id: `dch-${Date.now()}`, name, url: rawUrl });
+    saveDiscordChannels(list);
+    dom.discordChNameInput.value = '';
+    dom.discordChUrlInput.value = '';
+    dom.addChannelForm.classList.add('hidden');
+    renderDiscordUi(state.discordLastStatus);
+    showToast('Canal de voz añadido.', 'success');
+  });
+
+  dom.discordChannelsList.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del-discord-ch]');
+    if (del) {
+      e.stopPropagation();
+      const next = loadSavedDiscordChannels().filter((c) => c.id !== del.dataset.delDiscordCh);
+      saveDiscordChannels(next);
+      renderDiscordUi(state.discordLastStatus);
+      return;
+    }
+
+    const rpcBtn = e.target.closest('[data-discord-channel-id]');
+    if (rpcBtn) {
+      const channelId = rpcBtn.dataset.discordChannelId;
+      try {
+        await sendDiscordAction(state.settings, 'select_channel', { channelId });
+        setTimeout(pollDiscordOnce, 350);
+      } catch (err) {
+        showToast(err.message || 'No se pudo cambiar de canal.', 'error');
+      }
+      return;
+    }
+
+    const urlBtn = e.target.closest('[data-discord-channel-url]');
+    if (urlBtn) {
+      const url = urlBtn.dataset.discordChannelUrl;
+      try {
+        await sendDiscordAction(state.settings, 'select_channel', { url });
+        showToast('Cambiando canal en Discord...', 'success');
+        setTimeout(pollDiscordOnce, 600);
+      } catch (err) {
+        showToast(err.message || 'No se pudo abrir el canal.', 'error');
+      }
+    }
+  });
+}
+
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -3063,6 +3367,7 @@ function startAppServices() {
     initSettingsEvents();
     initAgendaEvents();
     initPcEvents();
+    initDiscordEvents();
     initAppsEvents();
     initPlaylistsEvents();
 
@@ -3076,9 +3381,13 @@ function startAppServices() {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         stopSmoothAnimLoop();
+        stopDiscordPolling();
       } else if (state.pcConnected) {
         startSmoothAnimLoop();
         pcBridge.pollOnce(() => state.settings, updatePcUi);
+        if (state.activeSlide === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED) {
+          startDiscordPolling();
+        }
       }
     });
 
@@ -3156,6 +3465,7 @@ function initAuthGate() {
     pcBridge.stop();
     stopSmoothAnimLoop();
     stopMixerPolling();
+    stopDiscordPolling();
     stopProcessesSlidePolling();
     showLockOverlay();
   });
