@@ -3426,14 +3426,28 @@ input:checked + .switch-track::after {
   }
 
   .app-shell {
-    padding: max(4px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-    gap: 6px;
+    padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "dock topbar"
+      "dock stage";
+    column-gap: 8px;
+    row-gap: 5px;
   }
 
   .topbar {
+    grid-area: topbar;
     padding: 2px 6px;
     flex-wrap: nowrap;
-    min-height: 30px;
+    min-height: 28px;
+  }
+
+  .deck-stage {
+    grid-area: stage;
+    min-height: 0;
+    min-width: 0;
   }
 
   body[data-slide="0"] .topbar-clock-group {
@@ -3628,27 +3642,37 @@ input:checked + .switch-track::after {
   }
 
   /* Slide 2 Música en horizontal */
+  .music-slide-card {
+    padding: 8px 14px;
+    justify-content: space-between;
+    gap: 6px;
+    overflow-y: auto;
+  }
+
   .music-stage {
-    padding: 4px 10px;
+    padding: 0 4px;
     gap: 16px;
-    grid-template-columns: clamp(128px, 32vh, 158px) minmax(0, 1fr);
+    min-height: 0;
+    grid-template-columns: clamp(118px, 34vh, 160px) minmax(0, 1fr);
   }
 
   .album-art-frame {
-    width: clamp(128px, 32vh, 158px);
+    width: clamp(118px, 34vh, 160px);
     border-radius: 14px;
   }
 
   .music-info-col {
-    gap: 8px;
+    gap: 5px;
   }
 
   .music-track-title {
-    font-size: 1.32rem;
+    font-size: 1.18rem;
+    -webkit-line-clamp: 1;
+    line-height: 1.2;
   }
 
   .music-track-artist {
-    font-size: 0.92rem;
+    font-size: 0.86rem;
   }
 
   .music-track-album {
@@ -3656,23 +3680,27 @@ input:checked + .switch-track::after {
   }
 
   .transport-btn {
-    width: 42px;
-    height: 42px;
+    width: 38px;
+    height: 38px;
   }
 
   .transport-btn-main {
-    width: 52px;
-    height: 52px;
+    width: 46px;
+    height: 46px;
   }
 
   .music-volume-box {
-    padding: 6px 10px;
-    gap: 4px;
+    padding: 5px 10px;
+    gap: 3px;
+  }
+
+  .media-vol-label {
+    font-size: 0.72rem;
   }
 
   .vol-btn {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
 
   .vol-slider::-webkit-slider-thumb {
@@ -3686,8 +3714,9 @@ input:checked + .switch-track::after {
   }
 
   .playlists-section {
-    padding-top: 6px;
+    padding-top: 5px;
     gap: 4px;
+    flex-shrink: 0;
   }
 
   .mixer-apps-list {
@@ -3740,23 +3769,38 @@ input:checked + .switch-track::after {
     font-size: 0.82rem;
   }
 
-  /* Dock inferior minimalista en horizontal */
+  /* Dock lateral vertical solo con iconos en horizontal */
   .deck-dock {
-    padding: 3px 5px;
-    gap: 3px;
-    background-color: rgba(16, 17, 21, 0.86);
+    grid-area: dock;
+    align-self: stretch;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    width: 48px;
+    margin: 0;
+    padding: 5px 4px;
+    gap: 2px;
+    border-radius: 16px;
+    background-color: rgba(16, 17, 21, 0.92);
   }
 
   .dock-tab {
-    flex-direction: row;
-    padding: 5px 11px;
-    font-size: 0.78rem;
-    gap: 6px;
+    flex: 1;
+    width: 38px;
+    max-height: 44px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    border-radius: 11px;
+  }
+
+  .dock-label {
+    display: none;
   }
 
   .dock-icon {
-    width: 15px;
-    height: 15px;
+    width: 18px;
+    height: 18px;
   }
 }
 
