@@ -1,13 +1,13 @@
 :root {
-  --bg-base: #08090C;
-  --bg-card: #0F1117;
-  --bg-elevated: #14171F;
-  --bg-input: #0B0D12;
-  --border-subtle: rgba(255, 255, 255, 0.075);
-  --border-hover: rgba(255, 255, 255, 0.16);
-  --text-primary: #F4F4F5;
-  --text-secondary: #A1A1AA;
-  --text-muted: #71717A;
+  --bg-base: #000000;
+  --bg-card: #0B0C0F;
+  --bg-elevated: #12141A;
+  --bg-input: #08090C;
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --border-hover: rgba(255, 255, 255, 0.14);
+  --text-primary: #F5F5F7;
+  --text-secondary: #8E8E93;
+  --text-muted: #5C5C62;
 
   --accent-apple: #F43F5E;
   --accent-apple-bg: rgba(244, 63, 94, 0.12);
@@ -22,8 +22,8 @@
   --status-warn: #F59E0B;
   --status-error: #EF4444;
 
-  --radius-lg: 14px;
-  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
   --radius-sm: 8px;
   --gap: 10px;
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -98,21 +98,16 @@ a,
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 14px 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transition: border-color 0.2s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-.bento-card:hover {
-  border-color: var(--border-hover);
-}
-
-/* Barra superior compacta */
+/* Barra superior sin caja (status rail sobre OLED) */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 2px 6px;
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -612,8 +607,11 @@ a:focus-visible {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1.15fr) auto;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "clock agenda"
+    "perf  music";
   gap: 10px;
 }
 
@@ -625,16 +623,21 @@ a:focus-visible {
 }
 
 .ov-clock-card {
+  grid-area: clock;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
 }
 
+.ov-clock-card .brand-tag {
+  display: none;
+}
+
 .ov-clock-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -648,35 +651,36 @@ a:focus-visible {
 .ov-clock-digits {
   display: flex;
   align-items: baseline;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  line-height: 0.95;
-  letter-spacing: -0.04em;
+  line-height: 0.92;
+  letter-spacing: -0.05em;
 }
 
 .ov-clock-hm {
-  font-size: clamp(3rem, 6.2vw, 5.2rem);
+  font-size: clamp(3.2rem, 6.4vw, 5.4rem);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .ov-clock-sec {
-  font-size: clamp(1.3rem, 2.2vw, 1.9rem);
-  font-weight: 600;
+  font-size: clamp(1.2rem, 2vw, 1.75rem);
+  font-weight: 500;
   color: var(--text-muted);
   margin-left: 4px;
 }
 
 .ov-date {
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
 .ov-agenda-card {
+  grid-area: agenda;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
 }
 
@@ -686,41 +690,51 @@ a:focus-visible {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 0;
   padding-right: 2px;
 }
 
 .ov-agenda-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 6px auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-left-width: 3px;
+  padding: 8px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  background: transparent;
 }
 
-.ov-agenda-row.source-apple {
-  border-left-color: var(--accent-apple);
+.ov-agenda-row:last-child {
+  border-bottom: none;
 }
 
-.ov-agenda-row.source-teams {
-  border-left-color: var(--accent-teams);
+.ov-agenda-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+  flex-shrink: 0;
 }
 
-.ov-agenda-row.is-active {
-  border-color: rgba(16, 185, 129, 0.35);
+.ov-agenda-row.source-apple .ov-agenda-dot {
+  background-color: var(--accent-apple);
+}
+
+.ov-agenda-row.source-teams .ov-agenda-dot {
+  background-color: var(--accent-teams);
+}
+
+.ov-agenda-row.is-active .ov-agenda-dot {
+  background-color: var(--status-active);
 }
 
 .ov-agenda-row.is-finished {
-  opacity: 0.58;
+  opacity: 0.5;
 }
 
 .ov-agenda-time {
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -736,6 +750,7 @@ a:focus-visible {
 }
 
 .ov-music-card {
+  grid-area: music;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -785,27 +800,26 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
+  padding: 2px 0;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
   color: inherit;
   text-align: left;
   width: 100%;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: opacity 0.15s ease;
 }
 
 .ov-music-body:hover {
-  border-color: var(--border-hover);
-  background-color: rgba(255, 255, 255, 0.05);
+  opacity: 0.9;
 }
 
 .ov-cover-frame {
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background-color: var(--bg-input);
+  background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -834,8 +848,8 @@ a:focus-visible {
 }
 
 .ov-music-title {
-  font-size: 0.96rem;
-  font-weight: 700;
+  font-size: 0.95rem;
+  font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -853,7 +867,7 @@ a:focus-visible {
 .ov-music-progress {
   margin-top: 2px;
   width: 100%;
-  height: 3px;
+  height: 2.5px;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.1);
   overflow: hidden;
@@ -862,11 +876,12 @@ a:focus-visible {
 .ov-music-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: #F4F4F5;
+  background: #F5F5F7;
   transition: width 0.5s linear;
 }
 
 .ov-perf-card {
+  grid-area: perf;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -875,18 +890,18 @@ a:focus-visible {
 
 .ov-perf-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
 .ov-stat {
-  background-color: var(--bg-elevated);
+  background-color: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 8px 9px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .ov-stat-row {
@@ -897,7 +912,7 @@ a:focus-visible {
 }
 
 .ov-stat-label {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -906,20 +921,20 @@ a:focus-visible {
 
 .ov-stat-val {
   font-family: var(--font-mono);
-  font-size: 0.92rem;
-  font-weight: 700;
+  font-size: 0.9rem;
+  font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .ov-stat-sub {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--text-muted);
 }
 
 .ov-stat-bar {
   width: 100%;
-  height: 4px;
+  height: 2.5px;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.08);
   overflow: hidden;
@@ -1039,13 +1054,13 @@ a:focus-visible {
 
 .ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.075);
-  stroke-width: 6.5;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 5.5;
 }
 
 .ring-progress {
   fill: none;
-  stroke-width: 6.5;
+  stroke-width: 5.5;
   stroke-linecap: round;
   stroke-dasharray: 301.59;
   stroke-dashoffset: 301.59;
@@ -1053,7 +1068,7 @@ a:focus-visible {
 }
 
 .ring-progress.level-low {
-  stroke: #38BDF8;
+  stroke: #E5E5EA;
 }
 
 .ring-progress.level-mid {
@@ -1061,7 +1076,7 @@ a:focus-visible {
 }
 
 .ring-progress.level-high {
-  stroke: #F43F5E;
+  stroke: #FF453A;
 }
 
 .ring-value {
@@ -1138,7 +1153,8 @@ a:focus-visible {
 
 .spark-line {
   fill: none;
-  stroke-width: 1.75;
+  stroke-width: 1.5;
+  opacity: 0.85;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -1238,7 +1254,7 @@ a:focus-visible {
   inset: -40px;
   background-size: cover;
   background-position: center;
-  filter: blur(56px) saturate(1.15) brightness(0.24);
+  filter: blur(64px) saturate(0.95) brightness(0.18);
   opacity: 0;
   transition: opacity 0.6s ease;
   pointer-events: none;
@@ -2355,8 +2371,9 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: 0.71rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   padding: 2px 8px;
   border-radius: 999px;
   white-space: nowrap;
@@ -2365,16 +2382,16 @@ a:focus-visible {
 .badge-active {
   background-color: var(--status-active-bg);
   color: #6EE7B7;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .badge-upcoming {
-  background-color: var(--status-upcoming-bg);
-  color: #7DD3FC;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
 }
 
 .badge-finished {
-  background-color: rgba(100, 116, 139, 0.16);
+  background-color: rgba(255, 255, 255, 0.045);
   color: var(--text-muted);
 }
 
@@ -3155,8 +3172,17 @@ input:checked + .switch-track::after {
   .overview-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
+    grid-template-areas:
+      "clock"
+      "agenda"
+      "music"
+      "perf";
     flex: 0 0 auto;
     gap: 9px;
+  }
+
+  .ov-perf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ov-clock-card {
@@ -3231,52 +3257,27 @@ input:checked + .switch-track::after {
   }
 }
 
-/* Optimización para iPhone 17 y móviles en horizontal sobre soporte / dock */
+/* Horizontal-first: diseño calibrado para iPhone 17 y soportes horizontales (874x402) */
 @media (orientation: landscape) and (max-height: 520px) {
-  .overview-grid {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1.05fr) auto;
-    gap: 8px;
-  }
-
-  .ov-clock-card,
-  .ov-agenda-card,
-  .ov-music-card,
-  .ov-perf-card {
-    padding: 10px 12px;
-    gap: 6px;
-  }
-
-  .ov-clock-hm {
-    font-size: clamp(2.4rem, 5.2vw, 3.1rem);
-  }
-
-  .ov-clock-sec {
-    font-size: 1.1rem;
-  }
-
-  .ov-cover-frame {
-    width: 46px;
-    height: 46px;
-  }
-
-  .ov-stat {
-    padding: 6px 8px;
-  }
-
   html,
   body {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .app-shell {
-    padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    padding: max(4px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
     gap: 6px;
   }
 
   .topbar {
-    padding: 4px 12px;
+    padding: 2px 6px;
     flex-wrap: nowrap;
+    min-height: 30px;
+  }
+
+  body[data-slide="0"] .topbar-clock-group {
+    visibility: hidden;
+    pointer-events: none;
   }
 
   #countdown-pill,
@@ -3285,12 +3286,24 @@ input:checked + .switch-track::after {
   }
 
   .clock-hm {
-    font-size: 1.4rem;
+    font-size: 1.25rem;
+  }
+
+  .clock-sec {
+    font-size: 0.85rem;
+  }
+
+  .date-display {
+    font-size: 0.76rem;
+  }
+
+  .brand-tag {
+    display: none;
   }
 
   .icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
   }
 
   .slide-card {
@@ -3298,98 +3311,271 @@ input:checked + .switch-track::after {
   }
 
   .card-header {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
-  .ring-wrap {
-    width: 92px;
-    height: 92px;
+  /* Slide 0 Resumen: todo a la vista sin scroll en 874x402 */
+  .overview-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "clock agenda"
+      "perf  music";
+    gap: 8px;
   }
 
-  .ring-value {
-    font-size: 1.24rem;
-  }
-
-  .spark-svg {
-    height: 32px;
-  }
-
-  .gauge-card {
-    padding: 10px 12px;
+  .ov-clock-card,
+  .ov-agenda-card,
+  .ov-music-card,
+  .ov-perf-card {
+    padding: 10px 14px;
     gap: 6px;
-    min-height: 162px;
   }
 
-  .net-stat {
+  .ov-clock-hm {
+    font-size: clamp(3.3rem, 8.2vw, 4.6rem);
+  }
+
+  .ov-clock-sec {
+    font-size: clamp(1.1rem, 2.2vw, 1.5rem);
+  }
+
+  .ov-date {
+    font-size: 0.84rem;
+  }
+
+  .ov-agenda-row {
+    padding: 5px 2px;
+  }
+
+  .ov-music-card {
+    position: relative;
+    justify-content: center;
+  }
+
+  .ov-music-card .ov-card-header {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+  }
+
+  .ov-music-card .ov-card-header .card-title-wrap {
+    display: none;
+  }
+
+  .ov-music-body {
+    padding-right: 118px;
+  }
+
+  .ov-cover-frame {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ov-perf-card .ov-card-header {
+    display: none;
+  }
+
+  .ov-perf-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ov-stat {
     padding: 6px 8px;
+    gap: 4px;
   }
 
-  .net-val {
-    font-size: 0.96rem;
+  .ov-stat-sub {
+    display: none;
+  }
+
+  /* Slide 1 Monitor PC: los 6 bloques en rejilla 3x2 visible de golpe */
+  .monitor-slide-card {
+    overflow: hidden;
   }
 
   .monitor-procs-strip {
-    padding: 8px 12px;
+    display: none;
   }
 
-  .music-stage {
-    padding: 6px 14px;
-    gap: 16px;
-    grid-template-columns: clamp(140px, 34vh, 176px) minmax(0, 1fr);
+  .gauges-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    flex: 1;
+    min-height: 0;
   }
 
-  .album-art-frame {
-    width: clamp(140px, 34vh, 176px);
-    border-radius: 16px;
+  .gauge-card {
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 4px;
   }
 
-  .music-info-col {
+  .gauge-visual {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
     gap: 10px;
   }
 
+  .ring-wrap {
+    width: 58px;
+    height: 58px;
+    flex-shrink: 0;
+  }
+
+  .ring-value {
+    font-size: 0.92rem;
+  }
+
+  .spark-svg {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+  }
+
+  .gauge-footnote {
+    display: none;
+  }
+
+  .net-visual {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .net-visual .spark-svg {
+    flex: none;
+    height: 20px;
+  }
+
+  .net-readout {
+    gap: 6px;
+    margin-top: 0;
+  }
+
+  .net-stat {
+    padding: 4px 6px;
+  }
+
+  .net-val {
+    font-size: 0.86rem;
+  }
+
+  /* Slide 2 Música en horizontal */
+  .music-stage {
+    padding: 4px 10px;
+    gap: 16px;
+    grid-template-columns: clamp(128px, 32vh, 158px) minmax(0, 1fr);
+  }
+
+  .album-art-frame {
+    width: clamp(128px, 32vh, 158px);
+    border-radius: 14px;
+  }
+
+  .music-info-col {
+    gap: 8px;
+  }
+
   .music-track-title {
-    font-size: 1.45rem;
+    font-size: 1.32rem;
+  }
+
+  .music-track-artist {
+    font-size: 0.92rem;
+  }
+
+  .music-track-album {
+    display: none;
   }
 
   .transport-btn {
-    width: 48px;
-    height: 48px;
+    width: 42px;
+    height: 42px;
   }
 
   .transport-btn-main {
-    width: 60px;
-    height: 60px;
+    width: 52px;
+    height: 52px;
+  }
+
+  .music-volume-box {
+    padding: 6px 10px;
+    gap: 4px;
   }
 
   .vol-btn {
-    width: 38px;
-    height: 38px;
+    width: 30px;
+    height: 30px;
   }
 
   .vol-slider::-webkit-slider-thumb {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
 
   .vol-slider::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
 
-  .deck-dock {
-    padding: 4px 6px;
+  .playlists-section {
+    padding-top: 6px;
     gap: 4px;
+  }
+
+  /* Slide 3 Discord en horizontal */
+  .discord-stage {
+    gap: 8px;
+  }
+
+  .discord-call-banner {
+    padding: 8px 12px;
+  }
+
+  .discord-participants-grid {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 8px;
+    min-height: 76px;
+  }
+
+  .discord-user-card {
+    padding: 8px 6px;
+    gap: 5px;
+  }
+
+  .discord-avatar-ring {
+    width: 46px;
+    height: 46px;
+  }
+
+  .discord-ctrl-btn {
+    padding: 8px 10px;
+    font-size: 0.82rem;
+  }
+
+  /* Dock inferior minimalista en horizontal */
+  .deck-dock {
+    padding: 3px 5px;
+    gap: 3px;
+    background-color: rgba(16, 17, 21, 0.86);
   }
 
   .dock-tab {
     flex-direction: row;
-    padding: 6px 12px;
-    font-size: 0.82rem;
+    padding: 5px 11px;
+    font-size: 0.78rem;
+    gap: 6px;
   }
 
   .dock-icon {
-    width: 18px;
-    height: 18px;
+    width: 15px;
+    height: 15px;
   }
 }
 

@@ -443,6 +443,7 @@ function syncActiveSlideState(index) {
   const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
   const changed = state.activeSlide !== clamped;
   state.activeSlide = clamped;
+  document.body.dataset.slide = String(clamped);
 
   dom.dockTabs.forEach((tab) => {
     const target = Number(tab.dataset.slideTarget);
@@ -781,16 +782,13 @@ function renderOverviewAgenda() {
       const dayTag = showingUpcomingFallback
         ? ` · ${new Intl.DateTimeFormat('es-ES', { timeZone: DEFAULT_TIMEZONE, weekday: 'short', day: 'numeric' }).format(ev.start)}`
         : '';
-      const badge = isActive
-        ? '<span class="status-badge badge-active">Ahora</span>'
-        : isFinished
-          ? '<span class="status-badge badge-finished">Fin</span>'
-          : '<span class="status-badge badge-upcoming">Próx.</span>';
+      const trailing = isActive ? '<span class="status-badge badge-active">Ahora</span>' : '';
       return `
         <div class="ov-agenda-row source-${escapeHtml(ev.source)} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''}">
+          <span class="ov-agenda-dot" aria-hidden="true"></span>
           <span class="ov-agenda-time">${escapeHtml(timeTxt)}</span>
           <span class="ov-agenda-title">${escapeHtml(ev.title)}${escapeHtml(dayTag)}</span>
-          ${badge}
+          ${trailing}
         </div>
       `;
     })
@@ -2847,6 +2845,7 @@ function initAuthGate() {
 }
 
 function bootstrap() {
+  document.body.dataset.slide = String(state.activeSlide || 0);
   registerServiceWorker();
   initAuthGate();
 
