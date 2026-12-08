@@ -2,6 +2,18 @@ const PLAYLISTS_STORAGE_KEY = 'ideadock_playlists_v1';
 const SPOTIFY_AUTH_KEY = 'ideadock_spotify_auth_v1';
 const SPOTIFY_PKCE_TEMP_KEY = 'ideadock_spotify_pkce_tmp';
 const SPOTIFY_PKCE_TTL_MS = 10 * 60 * 1000;
+const SPOTIFY_SCOPES = [
+  'playlist-read-private',
+  'playlist-read-collaborative',
+  'playlist-modify-public',
+  'playlist-modify-private',
+  'user-read-recently-played',
+  'user-read-currently-playing',
+  'user-modify-playback-state',
+  'user-read-playback-state',
+  'user-library-read',
+  'user-library-modify'
+];
 
 const DEFAULT_PLAYLISTS = [
   {
@@ -165,6 +177,16 @@ export function isSpotifyConnected() {
   }
 }
 
+export function hasSpotifyWriteScopes() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SPOTIFY_AUTH_KEY) || 'null');
+    const scopeStr = String(raw?.scope || '');
+    return scopeStr.includes('user-library-modify') && scopeStr.includes('playlist-modify-private');
+  } catch {
+    return false;
+  }
+}
+
 export function disconnectSpotify() {
   localStorage.removeItem(SPOTIFY_AUTH_KEY);
   clearPkceTemp();
@@ -200,7 +222,7 @@ export async function startSpotifyLogin(clientId) {
     code_challenge_method: 'S256',
     code_challenge: challenge,
     state,
-    scope: 'playlist-read-private playlist-read-collaborative user-read-recently-played user-modify-playback-state user-read-playback-state'
+    scope: SPOTIFY_SCOPES.join(' ')
   });
 
   window.location.href = `https://accounts.spotify.com/authorize?${params.toString()}`;
@@ -267,6 +289,7 @@ export async function handleSpotifyCallback(clientId) {
     JSON.stringify({
       access_token: data.access_token,
       refresh_token: data.refresh_token || '',
+      scope: data.scope || SPOTIFY_SCOPES.join(' '),
       expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000
     })
   );
@@ -309,6 +332,7 @@ export async function getSpotifyToken(clientId) {
   const next = {
     access_token: data.access_token,
     refresh_token: data.refresh_token || raw.refresh_token,
+    scope: data.scope || raw.scope || '',
     expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000
   };
   localStorage.setItem(SPOTIFY_AUTH_KEY, JSON.stringify(next));
@@ -426,4 +450,157 @@ export async function seekSpotify(clientId, positionMs) {
     }
   );
   return res.ok || res.status === 204;
+}
+
+export async function resolveCurrentSpotifyTrack(clientId, fallbackMeta = {}) {
+  const token = await getSpotifyToken(clientId);
+  if (!token) return null;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  try {
+    const curRes = await fetch('https://api.spotify.com/v1/me/player/currently-playing', { headers });
+    if (curRes.status === 200) {
+      const curJson = await curRes.json().catch(() => null);
+      if (curJson?.item?.id && curJson?.item?.type === 'track') {
+        const it = curJson.item;
+        return {
+          id: it.id,
+          uri: it.uri || `spotify:track:${it.id}`,
+          name: it.name || '',
+          artist: Array.isArray(it.artists) ? it.artists.map((a) => a.name).join(', ') : ''
+        };
+      }
+    }
+  } catch {
+    // Seguir con búsqueda por metadatos
+  }
+
+  const title = String(fallbackMeta?.title || '').trim();
+  const artist = String(fallbackMeta?.artist || '').trim();
+  if (!title) return null;
+
+  const q = artist ? `${title} ${artist}` : title;
+  const searchRes = await fetch(
+    `https://api.spotify.com/v1/search?type=track&limit=1&q=${encodeURIComponent(q)}`,
+    { headers }
+  );
+  if (!searchRes.ok) return null;
+  const searchJson = await searchRes.json().catch(() => null);
+  const first = searchJson?.tracks?.items?.[0];
+  if (!first?.id) return null;
+  return {
+    id: first.id,
+    uri: first.uri || `spotify:track:${first.id}`,
+    name: first.name || title,
+    artist: Array.isArray(first.artists) ? first.artists.map((a) => a.name).join(', ') : artist
+  };
+}
+
+export async function checkSpotifyTrackLiked(clientId, trackId) {
+  if (!trackId) return null;
+  const token = await getSpotifyToken(clientId);
+  if (!token) return null;
+  const res = await fetch(
+    `https://api.spotify.com/v1/me/tracks/contains?ids=${encodeURIComponent(trackId)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) return null;
+  const arr = await res.json().catch(() => null);
+  return Array.isArray(arr) ? Boolean(arr[0]) : null;
+}
+
+export async function setSpotifyTrackLiked(clientId, trackId, liked) {
+  if (!trackId) {
+    throw new Error('No se encontró el ID de la canción en Spotify.');
+  }
+  const token = await getSpotifyToken(clientId);
+  if (!token) {
+    const err = new Error('Conecta Spotify primero.');
+    err.needsReauth = true;
+    throw err;
+  }
+
+  const res = await fetch(
+    `https://api.spotify.com/v1/me/tracks?ids=${encodeURIComponent(trackId)}`,
+    {
+      method: liked ? 'PUT' : 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    }
+  );
+  if (res.status === 401 || res.status === 403) {
+    const err = new Error('Faltan permisos de biblioteca en Spotify. Reconecta tu cuenta.');
+    err.needsReauth = true;
+    throw err;
+  }
+  if (!res.ok) {
+    throw new Error(`Spotify respondió HTTP ${res.status}.`);
+  }
+  return true;
+}
+
+export async function fetchWritableSpotifyPlaylists(clientId) {
+  const token = await getSpotifyToken(clientId);
+  if (!token) return [];
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const [meRes, plRes] = await Promise.all([
+    fetch('https://api.spotify.com/v1/me', { headers }),
+    fetch('https://api.spotify.com/v1/me/playlists?limit=50', { headers })
+  ]);
+
+  if (!plRes.ok) {
+    if (plRes.status === 401 || plRes.status === 403) {
+      const err = new Error('Faltan permisos de playlists en Spotify.');
+      err.needsReauth = true;
+      throw err;
+    }
+    throw new Error(`No se pudieron cargar tus playlists (HTTP ${plRes.status}).`);
+  }
+
+  const meJson = meRes.ok ? await meRes.json().catch(() => null) : null;
+  const myId = meJson?.id || '';
+  const plJson = await plRes.json().catch(() => ({}));
+  const items = Array.isArray(plJson?.items) ? plJson.items : [];
+
+  return items
+    .filter((pl) => pl?.id && (!myId || pl.owner?.id === myId || pl.collaborative))
+    .map((pl) => ({
+      id: pl.id,
+      name: pl.name || 'Playlist',
+      trackCount: Number(pl.tracks?.total) || 0,
+      coverUrl: pl.images?.[0]?.url || ''
+    }));
+}
+
+export async function addTrackToSpotifyPlaylist(clientId, playlistId, trackUri) {
+  if (!playlistId || !trackUri) {
+    throw new Error('Falta la playlist o la canción para añadir.');
+  }
+  const token = await getSpotifyToken(clientId);
+  if (!token) {
+    const err = new Error('Conecta Spotify primero.');
+    err.needsReauth = true;
+    throw err;
+  }
+
+  const res = await fetch(
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ uris: [trackUri] })
+    }
+  );
+  if (res.status === 401 || res.status === 403) {
+    const err = new Error('Faltan permisos para modificar playlists. Reconecta Spotify.');
+    err.needsReauth = true;
+    throw err;
+  }
+  if (!res.ok) {
+    throw new Error(`No se pudo añadir a la playlist (HTTP ${res.status}).`);
+  }
+  return true;
 }

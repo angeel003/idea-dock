@@ -24,16 +24,22 @@ import {
 } from './pc-bridge.js';
 import {
   addLocalPlaylist,
+  addTrackToSpotifyPlaylist,
+  checkSpotifyTrackLiked,
   disconnectSpotify,
   fetchSpotifyPlaylists,
+  fetchWritableSpotifyPlaylists,
   getSpotifyRedirectUri,
   handleSpotifyCallback,
+  hasSpotifyWriteScopes,
   isSpotifyConnected,
   loadLocalPlaylists,
   markPlaylistUsed,
   playSpotifyContext,
   removeLocalPlaylist,
+  resolveCurrentSpotifyTrack,
   seekSpotify,
+  setSpotifyTrackLiked,
   startSpotifyLogin
 } from './spotify-client.js';
 import { fetchLyricsForTrack } from './lyrics-client.js';
@@ -126,6 +132,15 @@ const state = {
     loading: false,
     data: null,
     activeLineIdx: -1
+  },
+  spotifyTrack: {
+    key: '',
+    id: '',
+    uri: '',
+    name: '',
+    artist: '',
+    liked: false,
+    pending: false
   },
   mixer: {
     pollTimerId: null,
@@ -283,6 +298,8 @@ const dom = {
   mediaVolLabel: document.getElementById('media-vol-label'),
   mediaVolSlider: document.getElementById('media-vol-slider'),
   mediaPlayPauseBtn: document.getElementById('media-play-pause-btn'),
+  mediaLikeBtn: document.getElementById('media-like-btn'),
+  mediaAddToPlBtn: document.getElementById('media-add-to-pl-btn'),
   mediaPlayIcon: document.getElementById('media-play-icon'),
   mediaPauseIcon: document.getElementById('media-pause-icon'),
   mediaButtons: document.querySelectorAll('[data-media-action]'),
@@ -366,6 +383,10 @@ const dom = {
   mixerMasterSlider: document.getElementById('mixer-master-slider'),
   mixerMasterVal: document.getElementById('mixer-master-val'),
   mixerAppsList: document.getElementById('mixer-apps-list'),
+  spotifyPlaylistDialog: document.getElementById('spotify-playlist-dialog'),
+  closeSpPlBtn: document.getElementById('close-sp-pl-btn'),
+  spPlTrackLabel: document.getElementById('sp-pl-track-label'),
+  spPlPickerList: document.getElementById('sp-pl-picker-list'),
   toastContainer: document.getElementById('toast-container')
 };
 
@@ -1359,6 +1380,8 @@ function renderMediaState(media) {
     if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = '0%';
     updatePlayPauseIcon(false);
     clearMediaArtwork();
+    setMediaLikeButtonUi(false);
+    state.spotifyTrack = { key: '', id: '', uri: '', name: '', artist: '', liked: false, pending: false };
     if (state.lyrics.open) renderLyricsPanelContent();
     return;
   }
@@ -1428,6 +1451,13 @@ function renderMediaState(media) {
 
   if (state.lyrics.open && trackChanged) {
     loadLyricsForCurrentTrack();
+  }
+
+  if (trackChanged) {
+    setMediaLikeButtonUi(false);
+    if (isSpotifyConnected() && hasSpotifyWriteScopes() && state.settings.SPOTIFY_CLIENT_ID) {
+      syncSpotifyCurrentTrackLikeState(nextTrackKey, { title, artist });
+    }
   }
 
   const appName = media.appProcessName || media.app || 'Música';
@@ -2097,6 +2127,7 @@ function initPcEvents() {
   }
 
   initMixerEvents();
+  initSpotifyLibraryEvents();
 
   dom.procRefreshBtn.addEventListener('click', loadProcessesList);
   dom.procSearchInput.addEventListener('input', renderProcessesTable);
@@ -3321,6 +3352,207 @@ function initDiscordEvents() {
       }
     }
   });
+}
+
+function setMediaLikeButtonUi(liked) {
+  state.spotifyTrack.liked = Boolean(liked);
+  if (!dom.mediaLikeBtn) return;
+  dom.mediaLikeBtn.classList.toggle('is-liked', state.spotifyTrack.liked);
+  dom.mediaLikeBtn.setAttribute('aria-pressed', state.spotifyTrack.liked ? 'true' : 'false');
+  dom.mediaLikeBtn.title = state.spotifyTrack.liked
+    ? 'Quitar de Canciones que te gustan'
+    : 'Añadir a Canciones que te gustan';
+}
+
+async function ensureSpotifyWriteReady() {
+  if (!state.settings.SPOTIFY_CLIENT_ID) {
+    openSettingsModal();
+    dom.integrationsDetails.open = true;
+    showToast('Introduce tu SPOTIFY_CLIENT_ID en Ajustes → Spotify.', 'error');
+    return false;
+  }
+  if (!isSpotifyConnected() || !hasSpotifyWriteScopes()) {
+    showToast('Autorizando permisos de Me gusta y Playlists en Spotify...', 'info');
+    await startSpotifyLogin(state.settings.SPOTIFY_CLIENT_ID);
+    return false;
+  }
+  return true;
+}
+
+async function getActiveResolvedSpotifyTrack() {
+  const clk = state.playbackClock;
+  const fallback = clk.active ? { title: clk.title, artist: clk.artist } : {};
+  const track = await resolveCurrentSpotifyTrack(state.settings.SPOTIFY_CLIENT_ID, fallback);
+  if (!track) return null;
+  state.spotifyTrack.key = clk.trackKey || `${track.name}|${track.artist}`;
+  state.spotifyTrack.id = track.id;
+  state.spotifyTrack.uri = track.uri;
+  state.spotifyTrack.name = track.name;
+  state.spotifyTrack.artist = track.artist;
+  return track;
+}
+
+async function syncSpotifyCurrentTrackLikeState(targetKey, meta) {
+  try {
+    const track = await resolveCurrentSpotifyTrack(state.settings.SPOTIFY_CLIENT_ID, meta);
+    if (!track || state.playbackClock.trackKey !== targetKey) return;
+    state.spotifyTrack.key = targetKey;
+    state.spotifyTrack.id = track.id;
+    state.spotifyTrack.uri = track.uri;
+    state.spotifyTrack.name = track.name;
+    state.spotifyTrack.artist = track.artist;
+    const liked = await checkSpotifyTrackLiked(state.settings.SPOTIFY_CLIENT_ID, track.id);
+    if (state.playbackClock.trackKey === targetKey && liked !== null) {
+      setMediaLikeButtonUi(liked);
+    }
+  } catch {
+    // Silencioso en sondeo de fondo
+  }
+}
+
+function initSpotifyLibraryEvents() {
+  if (dom.mediaLikeBtn) {
+    dom.mediaLikeBtn.addEventListener('click', async () => {
+      if (state.spotifyTrack.pending) return;
+      try {
+        const ready = await ensureSpotifyWriteReady();
+        if (!ready) return;
+
+        state.spotifyTrack.pending = true;
+        dom.mediaLikeBtn.disabled = true;
+
+        const track = await getActiveResolvedSpotifyTrack();
+        if (!track) {
+          showToast('No hay canción activa identificable en Spotify.', 'error');
+          return;
+        }
+
+        const nextLiked = !state.spotifyTrack.liked;
+        await setSpotifyTrackLiked(state.settings.SPOTIFY_CLIENT_ID, track.id, nextLiked);
+        setMediaLikeButtonUi(nextLiked);
+        showToast(
+          nextLiked
+            ? `Añadida a Tus Me Gusta: ${track.name}`
+            : `Quitada de Tus Me Gusta: ${track.name}`,
+          'success'
+        );
+      } catch (err) {
+        if (err?.needsReauth) {
+          showToast(err.message || 'Reconecta Spotify para dar permisos.', 'info');
+          startSpotifyLogin(state.settings.SPOTIFY_CLIENT_ID).catch(() => {});
+          return;
+        }
+        showToast(err.message || 'No se pudo actualizar Canciones que te gustan.', 'error');
+      } finally {
+        state.spotifyTrack.pending = false;
+        dom.mediaLikeBtn.disabled = false;
+      }
+    });
+  }
+
+  const closePicker = () => {
+    if (!dom.spotifyPlaylistDialog) return;
+    if (typeof dom.spotifyPlaylistDialog.close === 'function' && dom.spotifyPlaylistDialog.open) {
+      dom.spotifyPlaylistDialog.close();
+    } else {
+      dom.spotifyPlaylistDialog.removeAttribute('open');
+    }
+  };
+
+  if (dom.closeSpPlBtn) {
+    dom.closeSpPlBtn.addEventListener('click', closePicker);
+  }
+  if (dom.spotifyPlaylistDialog) {
+    dom.spotifyPlaylistDialog.addEventListener('click', (e) => {
+      if (e.target === dom.spotifyPlaylistDialog) closePicker();
+    });
+  }
+
+  if (dom.mediaAddToPlBtn) {
+    dom.mediaAddToPlBtn.addEventListener('click', async () => {
+      try {
+        const ready = await ensureSpotifyWriteReady();
+        if (!ready) return;
+
+        const track = await getActiveResolvedSpotifyTrack();
+        if (!track) {
+          showToast('No hay canción activa para añadir a una playlist.', 'error');
+          return;
+        }
+
+        dom.spPlTrackLabel.textContent = `${track.name}${track.artist ? ` · ${track.artist}` : ''}`;
+        dom.spPlPickerList.innerHTML = '<p class="placeholder-text">Cargando tus playlists...</p>';
+
+        if (typeof dom.spotifyPlaylistDialog.showModal === 'function') {
+          dom.spotifyPlaylistDialog.showModal();
+        } else {
+          dom.spotifyPlaylistDialog.setAttribute('open', '');
+        }
+
+        const playlists = await fetchWritableSpotifyPlaylists(state.settings.SPOTIFY_CLIENT_ID);
+        if (playlists.length === 0) {
+          dom.spPlPickerList.innerHTML = '<p class="placeholder-text">No se encontraron playlists editables en tu cuenta.</p>';
+          return;
+        }
+
+        const fallbackIcon =
+          '<span class="sp-pl-picker-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>';
+
+        dom.spPlPickerList.innerHTML = playlists
+          .map((pl) => {
+            const thumb = isSafeHttpUrl(pl.coverUrl)
+              ? `<img class="sp-pl-picker-thumb" src="${escapeHtml(pl.coverUrl)}" alt="">`
+              : fallbackIcon;
+            return `
+              <button type="button" class="sp-pl-picker-item" data-pick-pl-id="${escapeHtml(pl.id)}" data-pick-pl-name="${escapeHtml(pl.name)}">
+                ${thumb}
+                <span class="sp-pl-picker-meta">
+                  <span class="sp-pl-picker-name">${escapeHtml(pl.name)}</span>
+                  <span class="sp-pl-picker-count">${escapeHtml(String(pl.trackCount))} canciones</span>
+                </span>
+              </button>
+            `;
+          })
+          .join('');
+      } catch (err) {
+        closePicker();
+        if (err?.needsReauth) {
+          showToast(err.message || 'Reconecta Spotify para cargar tus playlists.', 'info');
+          startSpotifyLogin(state.settings.SPOTIFY_CLIENT_ID).catch(() => {});
+          return;
+        }
+        showToast(err.message || 'No se pudieron cargar tus playlists.', 'error');
+      }
+    });
+  }
+
+  if (dom.spPlPickerList) {
+    dom.spPlPickerList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-pick-pl-id]');
+      if (!btn || !state.spotifyTrack.uri) return;
+      const plId = btn.dataset.pickPlId;
+      const plName = btn.dataset.pickPlName || 'playlist';
+      btn.disabled = true;
+      try {
+        await addTrackToSpotifyPlaylist(
+          state.settings.SPOTIFY_CLIENT_ID,
+          plId,
+          state.spotifyTrack.uri
+        );
+        closePicker();
+        showToast(`Añadida a "${plName}".`, 'success');
+      } catch (err) {
+        btn.disabled = false;
+        if (err?.needsReauth) {
+          closePicker();
+          showToast(err.message || 'Reconecta Spotify.', 'info');
+          startSpotifyLogin(state.settings.SPOTIFY_CLIENT_ID).catch(() => {});
+          return;
+        }
+        showToast(err.message || 'No se pudo añadir a la playlist.', 'error');
+      }
+    });
+  }
 }
 
 function registerServiceWorker() {

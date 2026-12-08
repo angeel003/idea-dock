@@ -504,6 +504,9 @@
                 </div>
 
                 <div class="music-transport-row" role="group" aria-label="Controles de reproducción">
+                  <button id="media-like-btn" type="button" class="transport-btn transport-btn-secondary" title="Añadir a Canciones que te gustan" aria-label="Añadir a Canciones que te gustan" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                  </button>
                   <button type="button" class="transport-btn" data-media-action="prev" title="Anterior" aria-label="Pista anterior">
                     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
                   </button>
@@ -513,6 +516,9 @@
                   </button>
                   <button type="button" class="transport-btn" data-media-action="next" title="Siguiente" aria-label="Siguiente pista">
                     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
+                  <button id="media-add-to-pl-btn" type="button" class="transport-btn transport-btn-secondary" title="Añadir a una playlist de Spotify" aria-label="Añadir a una playlist de Spotify">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6H3"/><path d="M11 12H3"/><path d="M11 18H3"/><path d="M18 10v8"/><path d="M14 14h8"/></svg>
                   </button>
                 </div>
 
@@ -961,6 +967,27 @@
         <div id="mixer-apps-list" class="mixer-apps-list">
           <p class="placeholder-text">Cargando sesiones de audio...</p>
         </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal Añadir canción a playlist de Spotify -->
+  <dialog id="spotify-playlist-dialog" class="settings-dialog mixer-dialog" aria-labelledby="sp-pl-dialog-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="sp-pl-dialog-title" class="modal-title">Añadir a playlist</h2>
+        <p id="sp-pl-track-label" class="modal-subtitle">Selecciona una playlist de Spotify</p>
+      </div>
+      <button id="close-sp-pl-btn" class="icon-btn" type="button" aria-label="Cerrar selector de playlist">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body mixer-body">
+      <div id="sp-pl-picker-list" class="sp-pl-picker-list">
+        <p class="placeholder-text">Cargando tus playlists...</p>
       </div>
     </div>
   </dialog>
