@@ -39,12 +39,20 @@ const BLOCKED_EXECUTABLES = new Set([
 
 function firstExistingPath(candidates, fallback) {
   for (const p of candidates) {
-    if (p && fs.existsSync(p)) return p;
+    if (!p) continue;
+    try {
+      if (fs.existsSync(p)) return p;
+      fs.lstatSync(p);
+      return p;
+    } catch {
+      // No existe o sin acceso
+    }
   }
   return fallback;
 }
 
 function buildDefaultApps() {
+  const userProfile = process.env.USERPROFILE || os.homedir();
   const appData = process.env.APPDATA || '';
   const localAppData = process.env.LOCALAPPDATA || '';
   const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
@@ -58,7 +66,13 @@ function buildDefaultApps() {
       id: 'spotify',
       name: 'Spotify',
       icon: 'music',
-      target: firstExistingPath([path.join(appData, 'Spotify', 'Spotify.exe')], 'spotify:'),
+      target: firstExistingPath(
+        [
+          path.join(localAppData, 'Microsoft', 'WindowsApps', 'Spotify.exe'),
+          path.join(appData, 'Spotify', 'Spotify.exe')
+        ],
+        'spotify:'
+      ),
       args: []
     },
     {
@@ -69,15 +83,18 @@ function buildDefaultApps() {
       args: discordUseUpdater ? ['--processStart', 'Discord.exe'] : []
     },
     {
-      id: 'chrome',
-      name: 'Chrome',
-      icon: 'browser',
+      id: 'deceive',
+      name: 'Deceive',
+      icon: 'ghost',
       target: firstExistingPath(
         [
-          path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-          path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe')
+          path.join(userProfile, 'Downloads', 'Deceive.exe'),
+          path.join(userProfile, 'Desktop', 'Deceive.exe'),
+          path.join(userProfile, 'Documents', 'Deceive.exe'),
+          path.join(localAppData, 'Deceive', 'Deceive.exe'),
+          path.join(programFiles, 'Deceive', 'Deceive.exe')
         ],
-        'chrome.exe'
+        'Deceive.exe'
       ),
       args: []
     },
