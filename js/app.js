@@ -35,12 +35,14 @@ import {
   startSpotifyLogin
 } from './spotify-client.js';
 import { fetchLyricsForTrack } from './lyrics-client.js';
-import { PUBLIC_LOCK_HASH, PUBLIC_LOCK_SALT } from './auth-config.js';
+import { PUBLIC_ENCRYPTED_CONFIG, PUBLIC_LOCK_HASH, PUBLIC_LOCK_SALT } from './auth-config.js';
 
 const SETTINGS_STORAGE_KEY = 'ideadock_settings_v1';
 const LOCAL_LOCK_HASH_KEY = 'ideadock_local_lock_hash_v1';
 const UNLOCKED_HASH_LOCAL_KEY = 'ideadock_unlocked_hash_v1';
 const UNLOCKED_HASH_SESSION_KEY = 'ideadock_unlocked_hash_session_v1';
+const APPLIED_VAULT_HASH_KEY = 'ideadock_applied_vault_hash_v1';
+const VAULT_PBKDF2_ITERS = 200000;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 const RING_CIRCUMFERENCE = 2 * Math.PI * 48;
 const HISTORY_LIMIT = 30;
@@ -1908,6 +1910,12 @@ function getDefaultPhoneBoxUrl() {
 }
 
 function enablePhoneBoxQuickly() {
+  if (!state.settings.PHONEBOX_URL && window.location.protocol === 'https:') {
+    openSettingsModal();
+    dom.phoneboxDetails.open = true;
+    showToast('Introduce tu URL HTTPS de Tailscale y Token en Ajustes (o sincroniza la bóveda cifrada).');
+    return;
+  }
   saveSettings({
     ...state.settings,
     PHONEBOX_ENABLED: true,
@@ -1918,7 +1926,10 @@ function enablePhoneBoxQuickly() {
 }
 
 function initPcEvents() {
-  dom.pcQuickEnableBtn.textContent = `Activar Monitor PC (${getDefaultPhoneBoxUrl().replace(/^https?:\/\//, '')})`;
+  dom.pcQuickEnableBtn.textContent =
+    !state.settings.PHONEBOX_URL && window.location.protocol === 'https:'
+      ? 'Configurar conexión PC'
+      : `Activar Monitor PC (${getDefaultPhoneBoxUrl().replace(/^https?:\/\//, '')})`;
   dom.pcQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.musicQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.appsQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
@@ -2226,20 +2237,55 @@ function initSettingsEvents() {
     showToast('Bloqueo local eliminado.');
   });
 
-  dom.genGithubHashBtn.addEventListener('click', () => {
+  dom.genGithubHashBtn.addEventListener('click', async () => {
     const pass = dom.cfgLockPassword.value;
     if (!pass || pass.length < 4) {
       showToast('Escribe primero la contraseña (mínimo 4 caracteres).', 'error');
       return;
     }
     const hash = hashPassword(pass);
-    dom.githubHashOutput.textContent = `export const PUBLIC_LOCK_HASH = '${hash}';`;
+    const lines = [`export const PUBLIC_LOCK_HASH = '${hash}';`];
+
+    const draftCfg = sanitizeSettings({
+      APPLE_ICS_URL: dom.cfgAppleUrl.value,
+      TEAMS_ICS_URL: dom.cfgTeamsUrl.value,
+      CORS_PROXY_URL: dom.cfgCorsProxy.value,
+      PHONEBOX_ENABLED: Boolean(dom.cfgPhoneboxUrl.value.trim()) && dom.cfgPhoneboxEnabled.checked,
+      PHONEBOX_URL: dom.cfgPhoneboxUrl.value,
+      PHONEBOX_TOKEN: dom.cfgPhoneboxToken.value,
+      SPOTIFY_CLIENT_ID: dom.cfgSpotifyClientId.value
+    });
+
+    const hasSyncFields = Boolean(
+      draftCfg.PHONEBOX_URL ||
+      draftCfg.SPOTIFY_CLIENT_ID ||
+      draftCfg.APPLE_ICS_URL ||
+      draftCfg.TEAMS_ICS_URL
+    );
+
+    if (hasSyncFields && window.crypto?.subtle) {
+      try {
+        const encrypted = await encryptConfigWithPassword(pass, {
+          PHONEBOX_ENABLED: Boolean(draftCfg.PHONEBOX_URL),
+          PHONEBOX_URL: draftCfg.PHONEBOX_URL,
+          PHONEBOX_TOKEN: draftCfg.PHONEBOX_TOKEN,
+          SPOTIFY_CLIENT_ID: draftCfg.SPOTIFY_CLIENT_ID,
+          APPLE_ICS_URL: draftCfg.APPLE_ICS_URL,
+          TEAMS_ICS_URL: draftCfg.TEAMS_ICS_URL
+        });
+        lines.push(`export const PUBLIC_ENCRYPTED_CONFIG = '${encrypted}';`);
+      } catch {
+        // Si falla cifrado, mantener solo el hash
+      }
+    }
+
+    dom.githubHashOutput.textContent = lines.join('\n');
     dom.githubHashBox.classList.remove('hidden');
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(dom.githubHashOutput.textContent).catch(() => {});
-      showToast('Hash generado y copiado al portapapeles.', 'success');
+      showToast('Bloqueo y configuración cifrada copiados al portapapeles.', 'success');
     } else {
-      showToast('Hash generado para js/auth-config.js.', 'success');
+      showToast('Bloqueo generado para js/auth-config.js.', 'success');
     }
   });
 }
@@ -2360,6 +2406,72 @@ export function sha256Hex(input) {
     .join('');
 }
 
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function deriveVaultAesKey(password, saltBytes, usages) {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(String(password)),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: VAULT_PBKDF2_ITERS,
+      hash: 'SHA-256'
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    usages
+  );
+}
+
+async function encryptConfigWithPassword(password, configObj) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey = await deriveVaultAesKey(password, salt, ['encrypt']);
+  const plaintext = new TextEncoder().encode(JSON.stringify(configObj));
+  const encryptedBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, plaintext);
+  return `v1.${bytesToBase64(salt)}.${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(encryptedBuf))}`;
+}
+
+async function decryptConfigWithPassword(password, blob) {
+  if (!blob || typeof blob !== 'string' || !window.crypto?.subtle) return null;
+  const parts = blob.trim().split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  try {
+    const salt = base64ToBytes(parts[1]);
+    const iv = base64ToBytes(parts[2]);
+    const cipherBytes = base64ToBytes(parts[3]);
+    const aesKey = await deriveVaultAesKey(password, salt, ['decrypt']);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, cipherBytes);
+    const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function hashPassword(password) {
   return sha256Hex(`${PUBLIC_LOCK_SALT}:${password}`);
 }
@@ -2370,6 +2482,13 @@ function getActiveLockHash() {
 
 function isUnlocked(activeHash) {
   if (!activeHash) return true;
+  const enc = (PUBLIC_ENCRYPTED_CONFIG || '').trim();
+  if (enc) {
+    const appliedHash = localStorage.getItem(APPLIED_VAULT_HASH_KEY);
+    if (appliedHash !== sha256Hex(enc)) {
+      return false;
+    }
+  }
   return (
     localStorage.getItem(UNLOCKED_HASH_LOCAL_KEY) === activeHash ||
     sessionStorage.getItem(UNLOCKED_HASH_SESSION_KEY) === activeHash
@@ -2983,7 +3102,7 @@ function startAppServices() {
 function initAuthGate() {
   updateLockButtonVisibility();
 
-  dom.authLockForm.addEventListener('submit', (e) => {
+  dom.authLockForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const activeHash = getActiveLockHash();
     if (!activeHash) {
@@ -2992,7 +3111,8 @@ function initAuthGate() {
       return;
     }
 
-    const enteredHash = hashPassword(dom.authPasswordInput.value);
+    const enteredPassword = dom.authPasswordInput.value;
+    const enteredHash = hashPassword(enteredPassword);
     if (enteredHash !== activeHash) {
       dom.authErrorMsg.textContent = 'Contraseña incorrecta.';
       dom.authErrorMsg.classList.remove('hidden');
@@ -3001,6 +3121,23 @@ function initAuthGate() {
     }
 
     dom.authErrorMsg.classList.add('hidden');
+
+    const encVault = (PUBLIC_ENCRYPTED_CONFIG || '').trim();
+    if (encVault) {
+      const vaultHash = sha256Hex(encVault);
+      if (localStorage.getItem(APPLIED_VAULT_HASH_KEY) !== vaultHash) {
+        const decrypted = await decryptConfigWithPassword(enteredPassword, encVault);
+        if (decrypted) {
+          saveSettings({
+            ...state.settings,
+            ...decrypted
+          });
+          localStorage.setItem(APPLIED_VAULT_HASH_KEY, vaultHash);
+          showToast('Configuración sincronizada en este dispositivo.', 'success');
+        }
+      }
+    }
+
     if (dom.authRememberCheck.checked) {
       localStorage.setItem(UNLOCKED_HASH_LOCAL_KEY, activeHash);
       sessionStorage.removeItem(UNLOCKED_HASH_SESSION_KEY);
