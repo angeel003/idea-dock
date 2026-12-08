@@ -1666,7 +1666,95 @@ a:focus-visible {
   color: #FDA4AF;
 }
 
-/* SLIDE 2: Discord Voz */
+/* SLIDE 3: Lanzador de Apps (Stream Deck) */
+.apps-slide-card {
+  overflow-y: auto;
+  gap: 10px;
+}
+
+.apps-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  align-content: start;
+  gap: 10px;
+}
+
+.app-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  padding: 12px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.app-tile:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-hover);
+}
+
+.app-tile:active {
+  transform: scale(0.96);
+}
+
+.app-tile.is-launching {
+  border-color: rgba(16, 185, 129, 0.55);
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.app-tile-icon {
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-tile-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-tile-del {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-tile-del:hover {
+  background-color: rgba(244, 63, 94, 0.16);
+  color: #FDA4AF;
+}
+
+/* SLIDE 2: Discord Voz (heredado) */
 .discord-slide-card {
   overflow-y: auto;
 }
@@ -3104,6 +3192,17 @@ input:checked + .switch-track::after {
     font-size: 0.88rem;
   }
 
+  /* Lanzador de Apps en vertical */
+  .apps-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .app-tile {
+    min-height: 88px;
+    padding: 12px 8px;
+  }
+
   /* Discord en vertical */
   .discord-participants-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -3527,6 +3626,22 @@ input:checked + .switch-track::after {
   .playlists-section {
     padding-top: 6px;
     gap: 4px;
+  }
+
+  /* Slide 3 Apps en horizontal (5x2 sin scroll) */
+  .apps-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .app-tile {
+    min-height: 76px;
+    padding: 8px 6px;
+    gap: 6px;
+  }
+
+  .app-tile-name {
+    font-size: 0.76rem;
   }
 
   /* Slide 3 Discord en horizontal */

@@ -1,4 +1,4 @@
-[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+﻿[Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -668,6 +668,45 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 Write-JsonLine @{ id = $reqId; ok = $true }
             } else {
                 Write-JsonLine @{ id = $reqId; ok = $false; error = 'URI no permitida.' }
+            }
+            continue
+        }
+
+        if ($cmd -eq 'launch_app') {
+            $target = ([string]$req.target).Trim()
+            if ([string]::IsNullOrWhiteSpace($target) -or $target -match '[&|;><`$\r\n]') {
+                Write-JsonLine @{ id = $reqId; ok = $false; error = 'Destino de aplicacion no valido.' }
+                continue
+            }
+
+            $blocked = @('cmd', 'powershell', 'pwsh', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'certutil', 'bitsadmin')
+            $baseName = ([System.IO.Path]::GetFileNameWithoutExtension($target)).ToLowerInvariant()
+            if ($blocked -contains $baseName) {
+                Write-JsonLine @{ id = $reqId; ok = $false; error = 'Ejecutable bloqueado por seguridad.' }
+                continue
+            }
+
+            try {
+                $argList = @()
+                if ($null -ne $req.args) {
+                    foreach ($a in $req.args) {
+                        $sa = [string]$a
+                        if ($sa -match '[&|;><`$\r\n]') {
+                            throw 'Argumento no permitido.'
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($sa)) {
+                            $argList += $sa
+                        }
+                    }
+                }
+                if ($argList.Count -gt 0) {
+                    Start-Process -FilePath $target -ArgumentList $argList -ErrorAction Stop
+                } else {
+                    Start-Process -FilePath $target -ErrorAction Stop
+                }
+                Write-JsonLine @{ id = $reqId; ok = $true }
+            } catch {
+                Write-JsonLine @{ id = $reqId; ok = $false; error = $_.Exception.Message }
             }
             continue
         }

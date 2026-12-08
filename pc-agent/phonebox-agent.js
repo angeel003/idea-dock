@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,9 +9,186 @@ const { DiscordRpcClient } = require('./discord-rpc');
 
 const PORT = Number(process.env.PHONEBOX_PORT) || 8765;
 const HOST = process.env.PHONEBOX_HOST || '0.0.0.0';
-const TOKEN = (process.env.PHONEBOX_TOKEN || '').trim();
+const REMOTE_CONFIG_FILE = path.join(__dirname, '.remote-config.json');
+const APPS_CONFIG_FILE = path.join(__dirname, '.apps-config.json');
+
+function resolveAuthToken() {
+  const fromEnv = (process.env.PHONEBOX_TOKEN || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    if (fs.existsSync(REMOTE_CONFIG_FILE)) {
+      const cfg = JSON.parse(fs.readFileSync(REMOTE_CONFIG_FILE, 'utf8'));
+      const saved = String(cfg?.phoneboxToken || '').trim();
+      if (saved) return saved;
+    }
+  } catch {
+    // Ignorar error de lectura
+  }
+  return '';
+}
+
+const TOKEN = resolveAuthToken();
 const HELPER_PATH = path.join(__dirname, 'win-helper.ps1');
-const HELPER_IDLE_MS = 45000;
+const HELPER_IDLE_MS = 30000;
+
+const BLOCKED_EXECUTABLES = new Set([
+  'cmd', 'powershell', 'pwsh', 'wscript', 'cscript', 'mshta',
+  'rundll32', 'regsvr32', 'certutil', 'bitsadmin'
+]);
+
+function firstExistingPath(candidates, fallback) {
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return fallback;
+}
+
+function buildDefaultApps() {
+  const appData = process.env.APPDATA || '';
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+
+  const discordUpdater = path.join(localAppData, 'Discord', 'Update.exe');
+  const discordUseUpdater = fs.existsSync(discordUpdater);
+
+  return [
+    {
+      id: 'spotify',
+      name: 'Spotify',
+      icon: 'music',
+      target: firstExistingPath([path.join(appData, 'Spotify', 'Spotify.exe')], 'spotify:'),
+      args: []
+    },
+    {
+      id: 'discord',
+      name: 'Discord',
+      icon: 'chat',
+      target: discordUseUpdater ? discordUpdater : 'discord:',
+      args: discordUseUpdater ? ['--processStart', 'Discord.exe'] : []
+    },
+    {
+      id: 'chrome',
+      name: 'Chrome',
+      icon: 'browser',
+      target: firstExistingPath(
+        [
+          path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+          path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe')
+        ],
+        'chrome.exe'
+      ),
+      args: []
+    },
+    {
+      id: 'edge',
+      name: 'Edge',
+      icon: 'browser',
+      target: 'msedge.exe',
+      args: []
+    },
+    {
+      id: 'steam',
+      name: 'Steam',
+      icon: 'game',
+      target: firstExistingPath([path.join(programFilesX86, 'Steam', 'steam.exe')], 'steam:'),
+      args: []
+    },
+    {
+      id: 'vscode',
+      name: 'VS Code',
+      icon: 'code',
+      target: firstExistingPath(
+        [
+          path.join(localAppData, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+          path.join(programFiles, 'Microsoft VS Code', 'Code.exe')
+        ],
+        'code'
+      ),
+      args: []
+    },
+    {
+      id: 'explorer',
+      name: 'Archivos',
+      icon: 'folder',
+      target: 'explorer.exe',
+      args: []
+    },
+    {
+      id: 'calc',
+      name: 'Calculadora',
+      icon: 'calc',
+      target: 'calc.exe',
+      args: []
+    },
+    {
+      id: 'notepad',
+      name: 'Notas',
+      icon: 'file',
+      target: 'notepad.exe',
+      args: []
+    },
+    {
+      id: 'taskmgr',
+      name: 'Tareas',
+      icon: 'activity',
+      target: 'taskmgr.exe',
+      args: []
+    }
+  ];
+}
+
+function loadCustomApps() {
+  try {
+    if (!fs.existsSync(APPS_CONFIG_FILE)) return [];
+    const list = JSON.parse(fs.readFileSync(APPS_CONFIG_FILE, 'utf8'));
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.target === 'string')
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        icon: item.icon || 'app',
+        target: item.target,
+        args: Array.isArray(item.args) ? item.args : [],
+        custom: true
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomApps(list) {
+  fs.writeFileSync(APPS_CONFIG_FILE, JSON.stringify(list, null, 2), 'utf8');
+}
+
+function validateCustomAppTarget(raw) {
+  const trimmed = String(raw || '').trim().replace(/^"(.*)"$/, '$1');
+  if (!trimmed || trimmed.length > 360 || /[&|;><`$\r\n]/.test(trimmed)) {
+    return { ok: false, error: 'Ruta o URI no válida.' };
+  }
+
+  const baseName = path.basename(trimmed).replace(/\.[^.]+$/, '').toLowerCase();
+  if (BLOCKED_EXECUTABLES.has(baseName)) {
+    return { ok: false, error: 'Ese ejecutable de sistema está bloqueado por seguridad.' };
+  }
+
+  const isSafeUri = /^(?:spotify:|discord:|steam:\/\/|com\.epicgames\.launcher:\/\/|xbox:|ms-[a-z0-9-]+:)/i.test(trimmed);
+  const isExePath = /\.(?:exe|lnk|url)$/i.test(trimmed);
+  const isExeName = /^[A-Za-z0-9._-]+\.exe$/i.test(trimmed);
+
+  if (!isSafeUri && !isExePath && !isExeName) {
+    return { ok: false, error: 'Indica un .exe, acceso directo .lnk/.url o URI de app (spotify:, steam://...).' };
+  }
+
+  return { ok: true, target: trimmed };
+}
+
+function getAllApps() {
+  const defaults = buildDefaultApps().map((a) => ({ ...a, custom: false }));
+  const custom = loadCustomApps();
+  return [...custom, ...defaults];
+}
 
 const MEDIA_VK_MAP = {
   play_pause: 0xB3, // VK_MEDIA_PLAY_PAUSE
@@ -218,7 +396,7 @@ const cache = {
   },
   processes: [],
   processTimestamp: null,
-  lastClientAt: Date.now()
+  lastClientAt: 0
 };
 
 let prevProcessMap = new Map();
@@ -470,9 +648,25 @@ async function collectProcesses() {
   }
 }
 
-// --- Timers solo activos mientras hay clientes conectados ---
-setInterval(() => {
+// --- Timers dormidos hasta que el móvil abra el dock (Wake-on-Mobile) ---
+let isAwake = false;
+
+function wakeUpIfNeeded() {
+  const now = Date.now();
+  cache.lastClientAt = now;
+  if (isAwake) return;
+  isAwake = true;
   Object.assign(cache, sampleCpuAndRam());
+  collectNvidiaGpu().then(() => collectSystemStats());
+  collectMedia();
+}
+
+setInterval(() => {
+  if (Date.now() - cache.lastClientAt < 15000) {
+    Object.assign(cache, sampleCpuAndRam());
+  } else {
+    isAwake = false;
+  }
 }, 2000);
 
 setInterval(() => {
@@ -493,11 +687,6 @@ setInterval(() => {
     collectProcesses();
   }
 }, 8000);
-
-// Recolección inicial ligera
-collectNvidiaGpu().then(() => collectSystemStats());
-collectMedia();
-collectProcesses();
 
 // --- Servidor HTTP ---
 function setCorsHeaders(res) {
@@ -552,8 +741,84 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  cache.lastClientAt = Date.now();
+  wakeUpIfNeeded();
   const pathname = (req.url || '/').split('?')[0];
+
+  if (req.method === 'GET' && pathname === '/apps') {
+    const apps = getAllApps().map(({ id, name, icon, custom }) => ({ id, name, icon, custom: Boolean(custom) }));
+    sendJson(res, 200, { apps });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/apps/launch') {
+    try {
+      const body = await readJsonBody(req);
+      const id = String(body.id || '').trim();
+      const app = getAllApps().find((a) => a.id === id);
+      if (!app) {
+        sendJson(res, 404, { error: 'Aplicación no encontrada.' });
+        return;
+      }
+      const resLaunch = await helper.send(
+        { cmd: 'launch_app', target: app.target, args: app.args || [] },
+        5000
+      );
+      if (!resLaunch?.ok) {
+        sendJson(res, 400, { error: resLaunch?.error || `No se pudo abrir ${app.name}.` });
+        return;
+      }
+      sendJson(res, 200, { ok: true, id: app.id, name: app.name });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message || 'Error al abrir aplicación.' });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/apps/custom') {
+    try {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 32);
+      if (!name) {
+        sendJson(res, 400, { error: 'Indica un nombre para la app.' });
+        return;
+      }
+      const check = validateCustomAppTarget(body.target);
+      if (!check.ok) {
+        sendJson(res, 400, { error: check.error });
+        return;
+      }
+      const list = loadCustomApps();
+      const entry = {
+        id: `custom-${Date.now()}`,
+        name,
+        icon: String(body.icon || 'app').trim() || 'app',
+        target: check.target,
+        args: [],
+        custom: true
+      };
+      list.unshift(entry);
+      saveCustomApps(list);
+      const apps = getAllApps().map(({ id, name: n, icon, custom }) => ({ id, name: n, icon, custom: Boolean(custom) }));
+      sendJson(res, 200, { ok: true, app: { id: entry.id, name: entry.name, icon: entry.icon, custom: true }, apps });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message || 'Error al guardar app.' });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/apps/custom/delete') {
+    try {
+      const body = await readJsonBody(req);
+      const id = String(body.id || '').trim();
+      const list = loadCustomApps().filter((a) => a.id !== id);
+      saveCustomApps(list);
+      const apps = getAllApps().map(({ id: aid, name, icon, custom }) => ({ id: aid, name, icon, custom: Boolean(custom) }));
+      sendJson(res, 200, { ok: true, apps });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message || 'Error al eliminar app.' });
+    }
+    return;
+  }
 
   if (req.method === 'GET' && pathname === '/status') {
     const rssMB = Number((process.memoryUsage().rss / 1048576).toFixed(1));

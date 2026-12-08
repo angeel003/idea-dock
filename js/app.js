@@ -5,16 +5,16 @@ import {
   getWallClockParts,
   zonedWallTimeToDate
 } from './ics-parser.js';
-import { VoiceController, askAssistant } from './ai-voice.js';
 import {
   PcBridge,
-  configureDiscordRpc,
-  fetchDiscordStatus,
+  addCustomPcApp,
+  deleteCustomPcApp,
   fetchMediaArtwork,
+  fetchPcApps,
   fetchPcProcesses,
   killPcProcess,
+  launchPcApp,
   openMediaUri,
-  sendDiscordAction,
   sendMediaControl
 } from './pc-bridge.js';
 import {
@@ -31,22 +31,19 @@ import {
 import { PUBLIC_LOCK_HASH, PUBLIC_LOCK_SALT } from './auth-config.js';
 
 const SETTINGS_STORAGE_KEY = 'ideadock_settings_v1';
-const NOTES_STORAGE_KEY = 'ideadock_notes_v1';
-const DISCORD_CHANNELS_KEY = 'ideadock_discord_channels_v1';
 const LOCAL_LOCK_HASH_KEY = 'ideadock_local_lock_hash_v1';
 const UNLOCKED_HASH_LOCAL_KEY = 'ideadock_unlocked_hash_v1';
 const UNLOCKED_HASH_SESSION_KEY = 'ideadock_unlocked_hash_session_v1';
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 const RING_CIRCUMFERENCE = 2 * Math.PI * 48;
 const HISTORY_LIMIT = 30;
-const TOTAL_SLIDES = 7;
+const TOTAL_SLIDES = 6;
 const SLIDE_OVERVIEW = 0;
 const SLIDE_MONITOR = 1;
 const SLIDE_MUSIC = 2;
-const SLIDE_DISCORD = 3;
+const SLIDE_APPS = 3;
 const SLIDE_PROCESSES = 4;
 const SLIDE_AGENDA = 5;
-const SLIDE_AI = 6;
 const MAX_PROC_ROWS = 80;
 const PROTECTED_PROCESS_NAMES = new Set([
   'system', 'idle', 'registry', 'smss', 'csrss', 'wininit', 'winlogon',
@@ -56,20 +53,11 @@ const PROTECTED_PROCESS_NAMES = new Set([
 const DEFAULT_SETTINGS = {
   APPLE_ICS_URL: '',
   TEAMS_ICS_URL: '',
-  LLM_BASE_URL: 'https://openrouter.ai/api/v1',
-  LLM_API_KEY: '',
-  LLM_MODEL: 'google/gemini-2.5-flash',
   CORS_PROXY_URL: 'https://api.allorigins.win/raw?url=',
   PHONEBOX_ENABLED: false,
   PHONEBOX_URL: '',
   PHONEBOX_TOKEN: '',
-  SPOTIFY_CLIENT_ID: '',
-  DISCORD_CLIENT_ID: '',
-  DISCORD_CLIENT_SECRET: '',
-  DISCORD_MUTE_HOTKEY: 'Ctrl+Shift+M',
-  DISCORD_DEAF_HOTKEY: 'Ctrl+Shift+D',
-  DISCORD_LEAVE_HOTKEY: '',
-  TTS_ENABLED: true
+  SPOTIFY_CLIENT_ID: ''
 };
 
 const state = {
@@ -80,20 +68,14 @@ const state = {
   isDemoMode: false,
   isSyncing: false,
   lastRenderedMinuteKey: '',
-  chatHistory: [],
   allProcesses: [],
   showAllProcesses: false,
   appsOnlyProcesses: false,
   confirmKillPid: null,
   confirmKillTimer: null,
   processesTimerId: null,
-  discordTimerId: null,
-  discordDemoTimerId: null,
-  discordDemoMode: false,
-  discordDemoMute: false,
-  discordDemoDeaf: false,
-  discordDemoSpeakerIdx: 0,
-  discordLastStatus: null,
+  pcApps: [],
+  appsLoaded: false,
   spotifyPlaylists: [],
   isMediaPlaying: false,
   servicesStarted: false,
@@ -111,7 +93,6 @@ const state = {
   currentArtworkUrl: ''
 };
 
-const voice = new VoiceController();
 const pcBridge = new PcBridge();
 
 const dom = {
@@ -242,24 +223,14 @@ const dom = {
   playlistNameInput: document.getElementById('playlist-name-input'),
   playlistUrlInput: document.getElementById('playlist-url-input'),
   playlistsStrip: document.getElementById('playlists-strip'),
-  discordStatusBadge: document.getElementById('discord-status-badge'),
-  discordDemoBtn: document.getElementById('discord-demo-btn'),
-  discordSetupBtn: document.getElementById('discord-setup-btn'),
-  discordGuildName: document.getElementById('discord-guild-name'),
-  discordChannelName: document.getElementById('discord-channel-name'),
-  discordParticipantsCount: document.getElementById('discord-participants-count'),
-  discordParticipants: document.getElementById('discord-participants'),
-  discordMuteBtn: document.getElementById('discord-mute-btn'),
-  discordMuteLabel: document.getElementById('discord-mute-label'),
-  discordDeafBtn: document.getElementById('discord-deaf-btn'),
-  discordDeafLabel: document.getElementById('discord-deaf-label'),
-  discordLeaveBtn: document.getElementById('discord-leave-btn'),
-  toggleAddChannelBtn: document.getElementById('toggle-add-channel-btn'),
-  addChannelForm: document.getElementById('add-channel-form'),
-  discordChNameInput: document.getElementById('discord-ch-name-input'),
-  discordChUrlInput: document.getElementById('discord-ch-url-input'),
-  discordChannelsList: document.getElementById('discord-channels-list'),
-  discordRpcHint: document.getElementById('discord-rpc-hint'),
+  appsStatusBadge: document.getElementById('apps-status-badge'),
+  toggleAddAppBtn: document.getElementById('toggle-add-app-btn'),
+  addAppForm: document.getElementById('add-app-form'),
+  appNameInput: document.getElementById('app-name-input'),
+  appTargetInput: document.getElementById('app-target-input'),
+  appsOfflineView: document.getElementById('apps-offline-view'),
+  appsQuickEnableBtn: document.getElementById('apps-quick-enable-btn'),
+  appsGrid: document.getElementById('apps-grid'),
   procCountBadge: document.getElementById('proc-count-badge'),
   procRefreshBtn: document.getElementById('proc-refresh-btn'),
   procSearchInput: document.getElementById('proc-search-input'),
@@ -276,20 +247,6 @@ const dom = {
   refreshBtn: document.getElementById('refresh-btn'),
   agendaErrors: document.getElementById('agenda-errors'),
   agendaList: document.getElementById('agenda-list'),
-  generateSummaryBtn: document.getElementById('generate-summary-btn'),
-  summaryOutput: document.getElementById('summary-output'),
-  ttsToggleInput: document.getElementById('tts-toggle-input'),
-  clearChatBtn: document.getElementById('clear-chat-btn'),
-  micBtn: document.getElementById('mic-btn'),
-  micBtnText: document.getElementById('mic-btn-text'),
-  micInterim: document.getElementById('mic-interim'),
-  chatMessages: document.getElementById('chat-messages'),
-  chatForm: document.getElementById('chat-form'),
-  chatInput: document.getElementById('chat-input'),
-  chatSendBtn: document.getElementById('chat-send-btn'),
-  quickNotes: document.getElementById('quick-notes'),
-  notesStatus: document.getElementById('notes-status'),
-  clearNotesBtn: document.getElementById('clear-notes-btn'),
   settingsDialog: document.getElementById('settings-dialog'),
   settingsForm: document.getElementById('settings-form'),
   closeSettingsBtn: document.getElementById('close-settings-btn'),
@@ -297,21 +254,12 @@ const dom = {
   cfgAppleUrl: document.getElementById('cfg-apple-url'),
   cfgTeamsUrl: document.getElementById('cfg-teams-url'),
   cfgCorsProxy: document.getElementById('cfg-cors-proxy'),
-  cfgLlmBase: document.getElementById('cfg-llm-base'),
-  cfgLlmKey: document.getElementById('cfg-llm-key'),
-  toggleKeyBtn: document.getElementById('toggle-key-btn'),
-  cfgLlmModel: document.getElementById('cfg-llm-model'),
   phoneboxDetails: document.getElementById('phonebox-details'),
   cfgPhoneboxEnabled: document.getElementById('cfg-phonebox-enabled'),
   cfgPhoneboxUrl: document.getElementById('cfg-phonebox-url'),
   cfgPhoneboxToken: document.getElementById('cfg-phonebox-token'),
   integrationsDetails: document.getElementById('integrations-details'),
   cfgSpotifyClientId: document.getElementById('cfg-spotify-client-id'),
-  cfgDiscordClientId: document.getElementById('cfg-discord-client-id'),
-  cfgDiscordClientSecret: document.getElementById('cfg-discord-client-secret'),
-  cfgDiscordMuteHotkey: document.getElementById('cfg-discord-mute-hotkey'),
-  cfgDiscordDeafHotkey: document.getElementById('cfg-discord-deaf-hotkey'),
-  cfgDiscordLeaveHotkey: document.getElementById('cfg-discord-leave-hotkey'),
   cfgLockPassword: document.getElementById('cfg-lock-password'),
   setLocalLockBtn: document.getElementById('set-local-lock-btn'),
   clearLocalLockBtn: document.getElementById('clear-local-lock-btn'),
@@ -340,15 +288,6 @@ function sanitizeSettings(raw) {
   return {
     APPLE_ICS_URL: typeof obj.APPLE_ICS_URL === 'string' ? obj.APPLE_ICS_URL.trim() : '',
     TEAMS_ICS_URL: typeof obj.TEAMS_ICS_URL === 'string' ? obj.TEAMS_ICS_URL.trim() : '',
-    LLM_BASE_URL:
-      typeof obj.LLM_BASE_URL === 'string' && obj.LLM_BASE_URL.trim()
-        ? obj.LLM_BASE_URL.trim()
-        : DEFAULT_SETTINGS.LLM_BASE_URL,
-    LLM_API_KEY: typeof obj.LLM_API_KEY === 'string' ? obj.LLM_API_KEY.trim() : '',
-    LLM_MODEL:
-      typeof obj.LLM_MODEL === 'string' && obj.LLM_MODEL.trim()
-        ? obj.LLM_MODEL.trim()
-        : DEFAULT_SETTINGS.LLM_MODEL,
     CORS_PROXY_URL:
       typeof obj.CORS_PROXY_URL === 'string'
         ? obj.CORS_PROXY_URL.trim()
@@ -356,19 +295,7 @@ function sanitizeSettings(raw) {
     PHONEBOX_ENABLED: Boolean(obj.PHONEBOX_ENABLED),
     PHONEBOX_URL: typeof obj.PHONEBOX_URL === 'string' ? obj.PHONEBOX_URL.trim() : '',
     PHONEBOX_TOKEN: typeof obj.PHONEBOX_TOKEN === 'string' ? obj.PHONEBOX_TOKEN.trim() : '',
-    SPOTIFY_CLIENT_ID: typeof obj.SPOTIFY_CLIENT_ID === 'string' ? obj.SPOTIFY_CLIENT_ID.trim() : '',
-    DISCORD_CLIENT_ID: typeof obj.DISCORD_CLIENT_ID === 'string' ? obj.DISCORD_CLIENT_ID.trim() : '',
-    DISCORD_CLIENT_SECRET: typeof obj.DISCORD_CLIENT_SECRET === 'string' ? obj.DISCORD_CLIENT_SECRET.trim() : '',
-    DISCORD_MUTE_HOTKEY:
-      typeof obj.DISCORD_MUTE_HOTKEY === 'string' && obj.DISCORD_MUTE_HOTKEY.trim()
-        ? obj.DISCORD_MUTE_HOTKEY.trim()
-        : DEFAULT_SETTINGS.DISCORD_MUTE_HOTKEY,
-    DISCORD_DEAF_HOTKEY:
-      typeof obj.DISCORD_DEAF_HOTKEY === 'string' && obj.DISCORD_DEAF_HOTKEY.trim()
-        ? obj.DISCORD_DEAF_HOTKEY.trim()
-        : DEFAULT_SETTINGS.DISCORD_DEAF_HOTKEY,
-    DISCORD_LEAVE_HOTKEY: typeof obj.DISCORD_LEAVE_HOTKEY === 'string' ? obj.DISCORD_LEAVE_HOTKEY.trim() : '',
-    TTS_ENABLED: obj.TTS_ENABLED !== undefined ? Boolean(obj.TTS_ENABLED) : true
+    SPOTIFY_CLIENT_ID: typeof obj.SPOTIFY_CLIENT_ID === 'string' ? obj.SPOTIFY_CLIENT_ID.trim() : ''
   };
 }
 
@@ -457,10 +384,8 @@ function syncActiveSlideState(index) {
       stopProcessesSlidePolling();
     }
 
-    if (clamped === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
-      startDiscordPolling();
-    } else {
-      stopDiscordPolling();
+    if (clamped === SLIDE_APPS && state.settings.PHONEBOX_ENABLED && state.pcConnected && !state.appsLoaded) {
+      loadPcApps();
     }
   }
 }
@@ -970,116 +895,6 @@ function activateDemoMode() {
   showToast('Datos de prueba cargados (Modo Demo).', 'success');
 }
 
-/* --- IA y Voz --- */
-function renderSimpleMarkdown(mdText) {
-  const lines = escapeHtml(mdText).split('\n');
-  const html = [];
-  let inList = false;
-  const formatInline = (txt) => txt.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      if (inList) {
-        html.push('</ul>');
-        inList = false;
-      }
-      continue;
-    }
-    if (line.startsWith('### ') || line.startsWith('## ') || line.startsWith('# ')) {
-      if (inList) {
-        html.push('</ul>');
-        inList = false;
-      }
-      html.push(`<h3>${formatInline(line.replace(/^#{1,3}\s+/, ''))}</h3>`);
-    } else if (line.startsWith('- ') || line.startsWith('* ') || line.startsWith('• ')) {
-      if (!inList) {
-        html.push('<ul>');
-        inList = true;
-      }
-      html.push(`<li>${formatInline(line.slice(2))}</li>`);
-    } else {
-      if (inList) {
-        html.push('</ul>');
-        inList = false;
-      }
-      html.push(`<p>${formatInline(line)}</p>`);
-    }
-  }
-  if (inList) html.push('</ul>');
-  return html.join('');
-}
-
-async function handleGenerateSummary() {
-  dom.generateSummaryBtn.disabled = true;
-  const labelEl = dom.generateSummaryBtn.querySelector('.btn-label');
-  if (labelEl) labelEl.textContent = 'Analizando...';
-  dom.summaryOutput.innerHTML = '<p class="placeholder-text">Generando resumen ejecutivo de tu agenda...</p>';
-
-  try {
-    const reply = await askAssistant({
-      prompt: 'Genera el resumen ejecutivo de hoy con huecos libres, reuniones clave y prioridades del día.',
-      events: state.events,
-      config: state.settings,
-      mode: 'summary'
-    });
-    dom.summaryOutput.innerHTML = renderSimpleMarkdown(reply);
-  } catch (err) {
-    dom.summaryOutput.innerHTML = `<p style="color:#FCA5A5;">${escapeHtml(err.message)}</p>`;
-  } finally {
-    dom.generateSummaryBtn.disabled = false;
-    if (labelEl) labelEl.textContent = 'Generar resumen';
-  }
-}
-
-function appendChatBubble(role, text) {
-  const placeholder = dom.chatMessages.querySelector('.placeholder-text');
-  if (placeholder) placeholder.remove();
-
-  const bubble = document.createElement('div');
-  bubble.className = `chat-bubble ${role}`;
-  bubble.textContent = text;
-  dom.chatMessages.appendChild(bubble);
-  dom.chatMessages.scrollTop = dom.chatMessages.scrollHeight;
-  return bubble;
-}
-
-async function sendChatPrompt(rawPrompt) {
-  const prompt = rawPrompt.trim();
-  if (!prompt) return;
-
-  appendChatBubble('user', prompt);
-  dom.chatInput.value = '';
-  dom.chatSendBtn.disabled = true;
-  const pendingBubble = appendChatBubble('assistant', 'Pensando...');
-
-  try {
-    const reply = await askAssistant({
-      prompt,
-      events: state.events,
-      config: state.settings,
-      mode: 'chat',
-      history: state.chatHistory
-    });
-
-    pendingBubble.textContent = reply;
-    state.chatHistory.push({ role: 'user', content: prompt }, { role: 'assistant', content: reply });
-    if (state.chatHistory.length > 12) {
-      state.chatHistory = state.chatHistory.slice(-12);
-    }
-
-    if (state.settings.TTS_ENABLED) {
-      voice.speak(reply);
-    }
-  } catch (err) {
-    pendingBubble.className = 'chat-bubble error';
-    pendingBubble.textContent = err.message || 'No se pudo obtener respuesta de la IA.';
-  } finally {
-    dom.chatSendBtn.disabled = false;
-    dom.chatMessages.scrollTop = dom.chatMessages.scrollHeight;
-  }
-}
-
 /* --- Monitor Visual PC, Música con Carátula y Procesos --- */
 function getLevelClass(percent) {
   if (percent >= 85) return 'level-high';
@@ -1371,6 +1186,7 @@ function updatePcUi(status) {
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
     dom.procCountBadge.textContent = '0 procesos';
+    setAppsOfflineState('Desactivado');
     renderOverviewPerformance({ online: false, disabled: true });
     return;
   }
@@ -1401,6 +1217,7 @@ function updatePcUi(status) {
 
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
+    setAppsOfflineState('PC offline');
     renderOverviewPerformance({ online: false, disabled: false });
     return;
   }
@@ -1532,14 +1349,14 @@ function updatePcUi(status) {
     netTotalKBs: rxKBs + txKBs
   });
 
-  // Procesos
+  // Lanzador de Apps & Procesos
   dom.procOfflineView.classList.add('hidden');
   dom.procTableWrap.classList.remove('hidden');
+  if (wasOffline) {
+    loadPcApps();
+  }
   if (wasOffline && state.activeSlide === SLIDE_PROCESSES) {
     startProcessesSlidePolling();
-  }
-  if (wasOffline && state.activeSlide === SLIDE_DISCORD && !state.discordDemoMode) {
-    startDiscordPolling();
   }
 }
 
@@ -1684,6 +1501,7 @@ function initPcEvents() {
   dom.pcQuickEnableBtn.textContent = `Activar Monitor PC (${getDefaultPhoneBoxUrl().replace(/^https?:\/\//, '')})`;
   dom.pcQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.musicQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
+  dom.appsQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.procQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
 
   const openPhoneBoxSettings = () => {
@@ -1799,22 +1617,12 @@ function populateSettingsForm() {
   dom.cfgAppleUrl.value = state.settings.APPLE_ICS_URL;
   dom.cfgTeamsUrl.value = state.settings.TEAMS_ICS_URL;
   dom.cfgCorsProxy.value = state.settings.CORS_PROXY_URL;
-  dom.cfgLlmBase.value = state.settings.LLM_BASE_URL;
-  dom.cfgLlmKey.value = state.settings.LLM_API_KEY;
-  dom.cfgLlmModel.value = state.settings.LLM_MODEL;
   dom.cfgPhoneboxEnabled.checked = state.settings.PHONEBOX_ENABLED;
   dom.cfgPhoneboxUrl.value = state.settings.PHONEBOX_URL;
   dom.cfgPhoneboxToken.value = state.settings.PHONEBOX_TOKEN;
   dom.cfgSpotifyClientId.value = state.settings.SPOTIFY_CLIENT_ID;
-  dom.cfgDiscordClientId.value = state.settings.DISCORD_CLIENT_ID;
-  dom.cfgDiscordClientSecret.value = state.settings.DISCORD_CLIENT_SECRET;
-  dom.cfgDiscordMuteHotkey.value = state.settings.DISCORD_MUTE_HOTKEY;
-  dom.cfgDiscordDeafHotkey.value = state.settings.DISCORD_DEAF_HOTKEY;
-  dom.cfgDiscordLeaveHotkey.value = state.settings.DISCORD_LEAVE_HOTKEY;
   dom.phoneboxDetails.open = state.settings.PHONEBOX_ENABLED;
-  dom.integrationsDetails.open = Boolean(
-    state.settings.SPOTIFY_CLIENT_ID || state.settings.DISCORD_CLIENT_ID
-  );
+  dom.integrationsDetails.open = Boolean(state.settings.SPOTIFY_CLIENT_ID);
 }
 
 function openSettingsModal() {
@@ -1834,91 +1642,6 @@ function closeSettingsModal() {
   }
 }
 
-function initNotes() {
-  dom.quickNotes.value = localStorage.getItem(NOTES_STORAGE_KEY) || '';
-  let saveTimer = null;
-
-  const persistNotes = () => {
-    localStorage.setItem(NOTES_STORAGE_KEY, dom.quickNotes.value);
-    dom.notesStatus.textContent = 'Guardado local';
-  };
-
-  dom.quickNotes.addEventListener('input', () => {
-    dom.notesStatus.textContent = 'Guardando...';
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(persistNotes, 250);
-  });
-
-  dom.quickNotes.addEventListener('blur', persistNotes);
-
-  dom.clearNotesBtn.addEventListener('click', () => {
-    if (!dom.quickNotes.value) return;
-    dom.quickNotes.value = '';
-    persistNotes();
-    showToast('Notas rápidas borradas.');
-  });
-}
-
-function initVoiceAndChat() {
-  dom.ttsToggleInput.checked = state.settings.TTS_ENABLED;
-  dom.ttsToggleInput.addEventListener('change', () => {
-    saveSettings({ ...state.settings, TTS_ENABLED: dom.ttsToggleInput.checked });
-    if (!dom.ttsToggleInput.checked) {
-      voice.stopSpeaking();
-    }
-  });
-
-  if (!voice.isRecognitionSupported) {
-    dom.micBtn.disabled = true;
-    dom.micBtnText.textContent = 'Micrófono no soportado en este navegador';
-  }
-
-  dom.micBtn.addEventListener('click', () => {
-    if (voice.isListening) {
-      voice.stopListening();
-      return;
-    }
-
-    dom.micInterim.textContent = '';
-    dom.micInterim.classList.add('hidden');
-
-    const started = voice.startListening({
-      onInterim: (interim) => {
-        dom.micInterim.textContent = `«${interim}»`;
-        dom.micInterim.classList.remove('hidden');
-      },
-      onResult: (finalText) => {
-        dom.micInterim.classList.add('hidden');
-        dom.micInterim.textContent = '';
-        sendChatPrompt(finalText);
-      },
-      onError: (msg) => showToast(msg, 'error'),
-      onEnd: () => {
-        dom.micBtn.classList.remove('is-listening');
-        dom.micBtnText.textContent = 'Pulsa para hablar';
-        dom.micInterim.classList.add('hidden');
-      }
-    });
-
-    if (started) {
-      dom.micBtn.classList.add('is-listening');
-      dom.micBtnText.textContent = 'Escuchando... (pulsa para detener)';
-    }
-  });
-
-  dom.chatForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    sendChatPrompt(dom.chatInput.value);
-  });
-
-  dom.clearChatBtn.addEventListener('click', () => {
-    voice.stopSpeaking();
-    state.chatHistory = [];
-    dom.chatMessages.innerHTML =
-      '<p class="placeholder-text">Pregunta por tus reuniones, huecos libres o prepara tu próximo bloque de trabajo.</p>';
-  });
-}
-
 function initSettingsEvents() {
   dom.openSettingsBtn.addEventListener('click', openSettingsModal);
   dom.closeSettingsBtn.addEventListener('click', closeSettingsModal);
@@ -1928,12 +1651,6 @@ function initSettingsEvents() {
     if (e.target === dom.settingsDialog) closeSettingsModal();
   });
 
-  dom.toggleKeyBtn.addEventListener('click', () => {
-    const isPass = dom.cfgLlmKey.type === 'password';
-    dom.cfgLlmKey.type = isPass ? 'text' : 'password';
-    dom.toggleKeyBtn.textContent = isPass ? 'Ocultar' : 'Mostrar';
-  });
-
   dom.settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     saveSettings({
@@ -1941,30 +1658,14 @@ function initSettingsEvents() {
       APPLE_ICS_URL: dom.cfgAppleUrl.value,
       TEAMS_ICS_URL: dom.cfgTeamsUrl.value,
       CORS_PROXY_URL: dom.cfgCorsProxy.value,
-      LLM_BASE_URL: dom.cfgLlmBase.value,
-      LLM_API_KEY: dom.cfgLlmKey.value,
-      LLM_MODEL: dom.cfgLlmModel.value,
       PHONEBOX_ENABLED: dom.cfgPhoneboxEnabled.checked,
       PHONEBOX_URL: dom.cfgPhoneboxUrl.value,
       PHONEBOX_TOKEN: dom.cfgPhoneboxToken.value,
-      SPOTIFY_CLIENT_ID: dom.cfgSpotifyClientId.value,
-      DISCORD_CLIENT_ID: dom.cfgDiscordClientId.value,
-      DISCORD_CLIENT_SECRET: dom.cfgDiscordClientSecret.value,
-      DISCORD_MUTE_HOTKEY: dom.cfgDiscordMuteHotkey.value,
-      DISCORD_DEAF_HOTKEY: dom.cfgDiscordDeafHotkey.value,
-      DISCORD_LEAVE_HOTKEY: dom.cfgDiscordLeaveHotkey.value
+      SPOTIFY_CLIENT_ID: dom.cfgSpotifyClientId.value
     });
 
     closeSettingsModal();
     refreshPcBridge();
-    if (state.settings.PHONEBOX_ENABLED && state.settings.DISCORD_CLIENT_ID) {
-      configureDiscordRpc(state.settings, {
-        clientId: state.settings.DISCORD_CLIENT_ID,
-        clientSecret: state.settings.DISCORD_CLIENT_SECRET
-      }).then(() => {
-        if (state.activeSlide === SLIDE_DISCORD) pollDiscordOnce();
-      });
-    }
     refreshPlaylistsStrip();
 
     const hasUrls = Boolean(state.settings.APPLE_ICS_URL || state.settings.TEAMS_ICS_URL);
@@ -1982,20 +1683,11 @@ function initSettingsEvents() {
     const exportPayload = sanitizeSettings({
       APPLE_ICS_URL: dom.cfgAppleUrl.value,
       TEAMS_ICS_URL: dom.cfgTeamsUrl.value,
-      LLM_BASE_URL: dom.cfgLlmBase.value,
-      LLM_API_KEY: dom.cfgLlmKey.value,
-      LLM_MODEL: dom.cfgLlmModel.value,
       CORS_PROXY_URL: dom.cfgCorsProxy.value,
       PHONEBOX_ENABLED: dom.cfgPhoneboxEnabled.checked,
       PHONEBOX_URL: dom.cfgPhoneboxUrl.value,
       PHONEBOX_TOKEN: dom.cfgPhoneboxToken.value,
-      SPOTIFY_CLIENT_ID: dom.cfgSpotifyClientId.value,
-      DISCORD_CLIENT_ID: dom.cfgDiscordClientId.value,
-      DISCORD_CLIENT_SECRET: dom.cfgDiscordClientSecret.value,
-      DISCORD_MUTE_HOTKEY: dom.cfgDiscordMuteHotkey.value,
-      DISCORD_DEAF_HOTKEY: dom.cfgDiscordDeafHotkey.value,
-      DISCORD_LEAVE_HOTKEY: dom.cfgDiscordLeaveHotkey.value,
-      TTS_ENABLED: state.settings.TTS_ENABLED
+      SPOTIFY_CLIENT_ID: dom.cfgSpotifyClientId.value
     });
 
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
@@ -2023,7 +1715,6 @@ function initSettingsEvents() {
       }
       saveSettings(parsed);
       populateSettingsForm();
-      dom.ttsToggleInput.checked = state.settings.TTS_ENABLED;
       refreshPcBridge();
       const hasUrls = Boolean(state.settings.APPLE_ICS_URL || state.settings.TEAMS_ICS_URL);
       await syncCalendars({ forceReal: hasUrls });
@@ -2097,8 +1788,6 @@ function initAgendaEvents() {
     if (action === 'open-settings') openSettingsModal();
     else if (action === 'activate-demo') activateDemoMode();
   });
-
-  dom.generateSummaryBtn.addEventListener('click', handleGenerateSummary);
 }
 
 /* --- SHA-256 puro en JS (funciona en HTTPS, localhost e IPs HTTP de red local) --- */
@@ -2384,355 +2073,140 @@ function initPlaylistsEvents() {
   });
 }
 
-/* --- Discord Voz: Participantes hablando en verde, Silenciar/Ensordecer/Salir y Canales --- */
-function parseHotkeyString(str) {
-  if (!str || typeof str !== 'string') return null;
-  const tokens = str.split('+').map((t) => t.trim().toLowerCase()).filter(Boolean);
-  if (tokens.length === 0 || tokens.length > 4) return null;
-
-  const vks = [];
-  for (const tok of tokens) {
-    if (tok === 'ctrl' || tok === 'control') vks.push(0x11);
-    else if (tok === 'shift' || tok === 'mayus') vks.push(0x10);
-    else if (tok === 'alt') vks.push(0x12);
-    else if (/^[a-z0-9]$/.test(tok)) vks.push(tok.toUpperCase().charCodeAt(0));
-    else if (/^f([1-9]|1[0-2])$/.test(tok)) vks.push(0x6F + Number(tok.slice(1)));
-    else return null;
-  }
-  return vks;
-}
-
-function loadSavedDiscordChannels() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(DISCORD_CHANNELS_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveDiscordChannels(list) {
-  localStorage.setItem(DISCORD_CHANNELS_KEY, JSON.stringify(list));
-}
-
-function getInitials(name) {
-  const clean = String(name || 'U').trim();
-  const parts = clean.split(/\s+/);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
-}
-
-function buildDiscordDemoStatus() {
-  const members = [
-    { id: 'd1', displayName: 'Tú (Host)', avatarUrl: '', speaking: false, mute: state.discordDemoMute, deaf: state.discordDemoDeaf },
-    { id: 'd2', displayName: 'Alex', avatarUrl: '', speaking: false, mute: false, deaf: false },
-    { id: 'd3', displayName: 'Lucía', avatarUrl: '', speaking: false, mute: false, deaf: false },
-    { id: 'd4', displayName: 'Marcos', avatarUrl: '', speaking: false, mute: true, deaf: false }
-  ];
-  const activeIdx = state.discordDemoSpeakerIdx % 3;
-  if (!(activeIdx === 0 && (state.discordDemoMute || state.discordDemoDeaf))) {
-    members[activeIdx].speaking = true;
-  }
-  return {
-    running: true,
-    rpcConnected: true,
-    authorized: true,
-    inCall: true,
-    channel: { id: 'demo-ch-1', name: 'General · Squad', guildName: 'Servidor Demo' },
-    participants: members,
-    voiceSettings: { mute: state.discordDemoMute, deaf: state.discordDemoDeaf },
-    voiceChannels: [
-      { id: 'demo-ch-1', name: 'General · Squad', guildName: 'Servidor Demo' },
-      { id: 'demo-ch-2', name: 'Estudio / Chill', guildName: 'Servidor Demo' },
-      { id: 'demo-ch-3', name: 'Ranked Duo', guildName: 'Servidor Demo' }
-    ]
+/* --- Lanzador de Apps PC (Stream Deck) --- */
+function getAppIconSvg(kind) {
+  const map = {
+    music: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    browser: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+    game: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="4"/></svg>',
+    code: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    calc: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16.01" y2="18"/></svg>',
+    file: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    activity: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>'
   };
+  return (
+    map[kind] ||
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
+  );
 }
 
-function renderDiscordUi(status) {
-  state.discordLastStatus = status;
-  dom.discordStatusBadge.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
-
-  if (state.discordDemoMode) {
-    dom.discordStatusBadge.classList.add('badge-upcoming');
-    dom.discordStatusBadge.textContent = 'Vista Demo';
-    dom.discordDemoBtn.textContent = 'Salir Demo';
-  } else if (!state.settings.PHONEBOX_ENABLED) {
-    dom.discordStatusBadge.classList.add('badge-finished');
-    dom.discordStatusBadge.textContent = 'Agente PC desactivado';
-    dom.discordDemoBtn.textContent = 'Vista Demo';
-  } else if (!status?.running) {
-    dom.discordStatusBadge.classList.add('badge-finished');
-    dom.discordStatusBadge.textContent = 'Discord cerrado';
-    dom.discordDemoBtn.textContent = 'Vista Demo';
-  } else if (status.authorized && status.inCall) {
-    dom.discordStatusBadge.classList.add('badge-active');
-    dom.discordStatusBadge.textContent = 'En llamada (RPC)';
-    dom.discordDemoBtn.textContent = 'Vista Demo';
-  } else {
-    dom.discordStatusBadge.classList.add('badge-upcoming');
-    dom.discordStatusBadge.textContent = 'Discord activo';
-    dom.discordDemoBtn.textContent = 'Vista Demo';
-  }
-
-  const muted = Boolean(status?.voiceSettings?.mute);
-  const deaf = Boolean(status?.voiceSettings?.deaf);
-  dom.discordMuteBtn.classList.toggle('is-active-danger', muted);
-  dom.discordMuteLabel.textContent = muted ? 'Silenciado' : 'Silenciar';
-  dom.discordDeafBtn.classList.toggle('is-active-danger', deaf);
-  dom.discordDeafLabel.textContent = deaf ? 'Ensordecido' : 'Ensordecer';
-
-  if (status?.inCall && status.channel) {
-    dom.discordGuildName.textContent = status.channel.guildName || 'Discord';
-    dom.discordChannelName.textContent = status.channel.name || 'Canal de voz';
-  } else if (status?.running) {
-    dom.discordGuildName.textContent = 'Discord Desktop abierto';
-    dom.discordChannelName.textContent = status.authorized ? 'No estás en ninguna llamada' : 'Modo atajos globales activo';
-  } else {
-    dom.discordGuildName.textContent = 'Discord Desktop';
-    dom.discordChannelName.textContent = 'Sin llamada detectada';
-  }
-
-  const participants = Array.isArray(status?.participants) ? status.participants : [];
-  dom.discordParticipantsCount.textContent = `${participants.length} en voz`;
-
-  if (participants.length === 0) {
-    const msg = status?.lastError
-      ? escapeHtml(status.lastError)
-      : 'Cuando estés en una llamada con Discord RPC autorizado (o pulses «Vista Demo»), verás aquí a los participantes brillando en verde al hablar.';
-    dom.discordParticipants.innerHTML = `<p class="placeholder-text">${msg}</p>`;
-  } else {
-    dom.discordParticipants.innerHTML = participants
-      .map((u) => {
-        const avatar = isSafeHttpUrl(u.avatarUrl)
-          ? `<img class="discord-avatar-img" src="${escapeHtml(u.avatarUrl)}" alt="${escapeHtml(u.displayName)}">`
-          : `<div class="discord-avatar-initials">${escapeHtml(getInitials(u.displayName))}</div>`;
-        const badges = [
-          u.mute
-            ? '<span class="discord-mini-badge" title="Silenciado"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></span>'
-            : '',
-          u.deaf
-            ? '<span class="discord-mini-badge" title="Ensordecido"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></span>'
-            : ''
-        ].join('');
-        return `
-          <article class="discord-user-card ${u.speaking ? 'is-speaking' : ''}">
-            <div class="discord-avatar-ring ${u.speaking ? 'is-speaking' : ''}">
-              ${avatar}
-              ${badges ? `<div class="discord-state-badges">${badges}</div>` : ''}
-            </div>
-            <span class="discord-user-name">${escapeHtml(u.displayName)}</span>
-          </article>
-        `;
-      })
-      .join('');
-  }
-
-  // Canales RPC + canales favoritos guardados localmente
-  const rpcChannels = Array.isArray(status?.voiceChannels) ? status.voiceChannels : [];
-  const savedChannels = loadSavedDiscordChannels();
-  const curId = status?.channel?.id || '';
-
-  const speakerSvg =
-    '<svg class="inline-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
-  const pills = [];
-  for (const ch of rpcChannels) {
-    pills.push(`
-      <button type="button" class="discord-channel-pill ${ch.id === curId ? 'is-current' : ''}" data-discord-channel-id="${escapeHtml(ch.id)}">
-        <span>${speakerSvg} ${escapeHtml(ch.name)}</span>
-        <span style="opacity:.65;font-size:.72em">${escapeHtml(ch.guildName || '')}</span>
-      </button>
-    `);
-  }
-  for (const ch of savedChannels) {
-    pills.push(`
-      <div class="discord-channel-pill" data-discord-channel-url="${escapeHtml(ch.url)}" role="button" tabindex="0">
-        <span>${speakerSvg} ${escapeHtml(ch.name)}</span>
-        <button type="button" class="playlist-chip-del" data-del-discord-ch="${escapeHtml(ch.id)}" title="Quitar canal">×</button>
-      </div>
-    `);
-  }
-
-  dom.discordChannelsList.innerHTML =
-    pills.join('') ||
-    '<span class="placeholder-text">Añade tus canales favoritos con «+ Canal» (clic derecho en Discord → Copiar enlace del canal).</span>';
+function setAppsOfflineState(label = 'Sin conectar') {
+  state.appsLoaded = false;
+  if (!dom.appsStatusBadge) return;
+  dom.appsStatusBadge.classList.remove('badge-active', 'badge-upcoming');
+  dom.appsStatusBadge.classList.add('badge-finished');
+  dom.appsStatusBadge.textContent = label;
+  dom.appsOfflineView.classList.remove('hidden');
+  dom.appsGrid.classList.add('hidden');
 }
 
-async function pollDiscordOnce() {
-  if (state.discordDemoMode) {
-    renderDiscordUi(buildDiscordDemoStatus());
+function renderAppsGrid() {
+  if (!dom.appsGrid) return;
+  const list = state.pcApps;
+  dom.appsStatusBadge.classList.remove('badge-finished', 'badge-upcoming');
+  dom.appsStatusBadge.classList.add('badge-active');
+  dom.appsStatusBadge.textContent = `${list.length} disponibles`;
+  dom.appsOfflineView.classList.add('hidden');
+  dom.appsGrid.classList.remove('hidden');
+
+  dom.appsGrid.innerHTML = list
+    .map((app) => {
+      const delBtn = app.custom
+        ? `<button type="button" class="app-tile-del" data-del-app="${escapeHtml(app.id)}" title="Quitar app" aria-label="Quitar ${escapeHtml(app.name)}">×</button>`
+        : '';
+      return `
+        <div class="app-tile" data-launch-app="${escapeHtml(app.id)}" role="button" tabindex="0">
+          ${delBtn}
+          <span class="app-tile-icon">${getAppIconSvg(app.icon)}</span>
+          <span class="app-tile-name">${escapeHtml(app.name)}</span>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function loadPcApps() {
+  if (!state.settings.PHONEBOX_ENABLED || !state.pcConnected) {
+    setAppsOfflineState(state.settings.PHONEBOX_ENABLED ? 'PC offline' : 'Desactivado');
     return;
   }
-  if (!state.settings.PHONEBOX_ENABLED) {
-    renderDiscordUi({ running: false, inCall: false, participants: [], voiceSettings: { mute: false, deaf: false } });
-    return;
-  }
-  const st = await fetchDiscordStatus(state.settings);
-  if (!state.discordDemoMode) {
-    renderDiscordUi(st);
-  }
-}
-
-function startDiscordPolling() {
-  pollDiscordOnce();
-  clearInterval(state.discordTimerId);
-  state.discordTimerId = setInterval(() => {
-    if (state.activeSlide === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
-      pollDiscordOnce();
-    }
-  }, 2000);
-}
-
-function stopDiscordPolling() {
-  if (state.discordTimerId) {
-    clearInterval(state.discordTimerId);
-    state.discordTimerId = null;
+  try {
+    const res = await fetchPcApps(state.settings);
+    state.pcApps = Array.isArray(res.apps) ? res.apps : [];
+    state.appsLoaded = true;
+    renderAppsGrid();
+  } catch (err) {
+    setAppsOfflineState('Error');
+    showToast(err.message || 'No se pudieron cargar las apps del PC.', 'error');
   }
 }
 
-function toggleDiscordDemoMode() {
-  state.discordDemoMode = !state.discordDemoMode;
-  clearInterval(state.discordDemoTimerId);
-  state.discordDemoTimerId = null;
-
-  if (state.discordDemoMode) {
-    stopDiscordPolling();
-    renderDiscordUi(buildDiscordDemoStatus());
-    state.discordDemoTimerId = setInterval(() => {
-      state.discordDemoSpeakerIdx += 1;
-      if (state.discordDemoMode) renderDiscordUi(buildDiscordDemoStatus());
-    }, 1500);
-  } else {
-    if (state.activeSlide === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED) {
-      startDiscordPolling();
-    } else {
-      pollDiscordOnce();
-    }
-  }
-}
-
-function initDiscordEvents() {
-  renderDiscordUi({ running: false, inCall: false, participants: [], voiceSettings: { mute: false, deaf: false } });
-
-  dom.discordDemoBtn.addEventListener('click', toggleDiscordDemoMode);
-  dom.discordSetupBtn.addEventListener('click', () => {
-    openSettingsModal();
-    dom.integrationsDetails.open = true;
-  });
-
-  dom.discordMuteBtn.addEventListener('click', async () => {
-    if (state.discordDemoMode) {
-      state.discordDemoMute = !state.discordDemoMute;
-      renderDiscordUi(buildDiscordDemoStatus());
-      return;
-    }
-    try {
-      const hotkey = parseHotkeyString(state.settings.DISCORD_MUTE_HOTKEY);
-      const res = await sendDiscordAction(state.settings, 'toggle_mute', hotkey ? { hotkey } : {});
-      if (res?.voiceSettings && state.discordLastStatus) {
-        renderDiscordUi({ ...state.discordLastStatus, voiceSettings: res.voiceSettings });
-      }
-      setTimeout(pollDiscordOnce, 300);
-    } catch (err) {
-      showToast(err.message, 'error');
+function initAppsEvents() {
+  dom.toggleAddAppBtn.addEventListener('click', () => {
+    dom.addAppForm.classList.toggle('hidden');
+    if (!dom.addAppForm.classList.contains('hidden')) {
+      dom.appNameInput.focus();
     }
   });
 
-  dom.discordDeafBtn.addEventListener('click', async () => {
-    if (state.discordDemoMode) {
-      state.discordDemoDeaf = !state.discordDemoDeaf;
-      renderDiscordUi(buildDiscordDemoStatus());
-      return;
-    }
-    try {
-      const hotkey = parseHotkeyString(state.settings.DISCORD_DEAF_HOTKEY);
-      const res = await sendDiscordAction(state.settings, 'toggle_deafen', hotkey ? { hotkey } : {});
-      if (res?.voiceSettings && state.discordLastStatus) {
-        renderDiscordUi({ ...state.discordLastStatus, voiceSettings: res.voiceSettings });
-      }
-      setTimeout(pollDiscordOnce, 300);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
-
-  dom.discordLeaveBtn.addEventListener('click', async () => {
-    if (state.discordDemoMode) {
-      toggleDiscordDemoMode();
-      showToast('Saliste de la llamada demo.');
-      return;
-    }
-    try {
-      const hotkey = parseHotkeyString(state.settings.DISCORD_LEAVE_HOTKEY);
-      await sendDiscordAction(state.settings, 'leave', hotkey ? { hotkey } : {});
-      showToast('Desconectado de la llamada.');
-      setTimeout(pollDiscordOnce, 400);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
-
-  dom.toggleAddChannelBtn.addEventListener('click', () => {
-    dom.addChannelForm.classList.toggle('hidden');
-    if (!dom.addChannelForm.classList.contains('hidden')) {
-      dom.discordChNameInput.focus();
-    }
-  });
-
-  dom.addChannelForm.addEventListener('submit', (e) => {
+  dom.addAppForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = dom.discordChNameInput.value.trim();
-    const rawUrl = dom.discordChUrlInput.value.trim();
-    const valid = /^(?:discord:\/\/|https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/channels\/)/i.test(rawUrl);
-    if (!name || !valid) {
-      showToast('Pega un enlace de canal de Discord válido (https://discord.com/channels/...).', 'error');
-      return;
+    const name = dom.appNameInput.value.trim();
+    const target = dom.appTargetInput.value.trim();
+    if (!name || !target) return;
+    try {
+      const res = await addCustomPcApp(state.settings, { name, target, icon: 'app' });
+      state.pcApps = Array.isArray(res.apps) ? res.apps : state.pcApps;
+      state.appsLoaded = true;
+      dom.appNameInput.value = '';
+      dom.appTargetInput.value = '';
+      dom.addAppForm.classList.add('hidden');
+      renderAppsGrid();
+      showToast(`App «${name}» guardada.`, 'success');
+    } catch (err) {
+      showToast(err.message || 'No se pudo guardar la app.', 'error');
     }
-    const list = loadSavedDiscordChannels();
-    list.push({ id: `dch-${Date.now()}`, name, url: rawUrl });
-    saveDiscordChannels(list);
-    dom.discordChNameInput.value = '';
-    dom.discordChUrlInput.value = '';
-    dom.addChannelForm.classList.add('hidden');
-    renderDiscordUi(state.discordDemoMode ? buildDiscordDemoStatus() : state.discordLastStatus);
-    showToast('Canal de voz añadido.', 'success');
   });
 
-  dom.discordChannelsList.addEventListener('click', async (e) => {
-    const del = e.target.closest('[data-del-discord-ch]');
-    if (del) {
+  const handleTileTrigger = async (tile) => {
+    const id = tile.dataset.launchApp;
+    if (!id || tile.classList.contains('is-launching')) return;
+    tile.classList.add('is-launching');
+    try {
+      const res = await launchPcApp(state.settings, id);
+      showToast(`Abriendo ${res.name || 'aplicación'} en tu PC...`, 'success');
+    } catch (err) {
+      showToast(err.message || 'No se pudo abrir la aplicación.', 'error');
+    } finally {
+      setTimeout(() => tile.classList.remove('is-launching'), 700);
+    }
+  };
+
+  dom.appsGrid.addEventListener('click', async (e) => {
+    const delBtn = e.target.closest('[data-del-app]');
+    if (delBtn) {
       e.stopPropagation();
-      const next = loadSavedDiscordChannels().filter((c) => c.id !== del.dataset.delDiscordCh);
-      saveDiscordChannels(next);
-      renderDiscordUi(state.discordDemoMode ? buildDiscordDemoStatus() : state.discordLastStatus);
-      return;
-    }
-
-    const rpcBtn = e.target.closest('[data-discord-channel-id]');
-    if (rpcBtn) {
-      const channelId = rpcBtn.dataset.discordChannelId;
-      if (state.discordDemoMode) {
-        showToast(`Cambiado a ${rpcBtn.textContent.trim()} (Demo).`);
-        return;
-      }
       try {
-        await sendDiscordAction(state.settings, 'select_channel', { channelId });
-        setTimeout(pollDiscordOnce, 400);
+        const res = await deleteCustomPcApp(state.settings, delBtn.dataset.delApp);
+        state.pcApps = Array.isArray(res.apps) ? res.apps : state.pcApps;
+        renderAppsGrid();
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast(err.message || 'No se pudo eliminar la app.', 'error');
       }
       return;
     }
+    const tile = e.target.closest('[data-launch-app]');
+    if (tile) handleTileTrigger(tile);
+  });
 
-    const urlBtn = e.target.closest('[data-discord-channel-url]');
-    if (urlBtn) {
-      const url = urlBtn.dataset.discordChannelUrl;
-      try {
-        await sendDiscordAction(state.settings, 'select_channel', { url });
-        showToast('Cambiando canal en Discord...', 'success');
-        setTimeout(pollDiscordOnce, 700);
-      } catch (err) {
-        showToast(err.message, 'error');
+  dom.appsGrid.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const tile = e.target.closest('[data-launch-app]');
+      if (tile) {
+        e.preventDefault();
+        handleTileTrigger(tile);
       }
     }
   });
@@ -2771,13 +2245,11 @@ function startAppServices() {
   if (!state.servicesStarted) {
     state.servicesStarted = true;
     initDeckNavigation();
-    initNotes();
-    initVoiceAndChat();
     initSettingsEvents();
     initAgendaEvents();
     initPcEvents();
+    initAppsEvents();
     initPlaylistsEvents();
-    initDiscordEvents();
 
     window.addEventListener('hashchange', () => {
       if (applyRemoteConfigFromHash()) {
@@ -2839,7 +2311,6 @@ function initAuthGate() {
     sessionStorage.removeItem(UNLOCKED_HASH_SESSION_KEY);
     pcBridge.stop();
     stopProcessesSlidePolling();
-    stopDiscordPolling();
     showLockOverlay();
   });
 }

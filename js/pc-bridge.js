@@ -377,6 +377,106 @@ export async function configureDiscordRpc(config, creds, timeoutMs = 4000) {
 /**
  * Gestor aislado para sondear PhoneBox adaptativamente solo cuando el usuario lo habilite.
  */
+export async function fetchPcApps(config, timeoutMs = 3500) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/apps`, {
+      method: 'GET',
+      headers: buildAuthHeaders(check.token),
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function launchPcApp(config, id, timeoutMs = 6000) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/apps/launch`, {
+      method: 'POST',
+      headers: buildAuthHeaders(check.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ id }),
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function addCustomPcApp(config, { name, target, icon = 'app' }, timeoutMs = 4000) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/apps/custom`, {
+      method: 'POST',
+      headers: buildAuthHeaders(check.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name, target, icon }),
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function deleteCustomPcApp(config, id, timeoutMs = 4000) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/apps/custom/delete`, {
+      method: 'POST',
+      headers: buildAuthHeaders(check.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ id }),
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class PcBridge {
   constructor() {
     this.timerId = null;
