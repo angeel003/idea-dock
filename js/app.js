@@ -21,10 +21,12 @@ import {
   addLocalPlaylist,
   disconnectSpotify,
   fetchSpotifyPlaylists,
+  getSpotifyRedirectUri,
   handleSpotifyCallback,
   isSpotifyConnected,
   loadLocalPlaylists,
   markPlaylistUsed,
+  playSpotifyContext,
   removeLocalPlaylist,
   startSpotifyLogin
 } from './spotify-client.js';
@@ -260,6 +262,7 @@ const dom = {
   cfgPhoneboxToken: document.getElementById('cfg-phonebox-token'),
   integrationsDetails: document.getElementById('integrations-details'),
   cfgSpotifyClientId: document.getElementById('cfg-spotify-client-id'),
+  spotifyRedirectUriHint: document.getElementById('spotify-redirect-uri-hint'),
   cfgLockPassword: document.getElementById('cfg-lock-password'),
   setLocalLockBtn: document.getElementById('set-local-lock-btn'),
   clearLocalLockBtn: document.getElementById('clear-local-lock-btn'),
@@ -1621,6 +1624,9 @@ function populateSettingsForm() {
   dom.cfgPhoneboxUrl.value = state.settings.PHONEBOX_URL;
   dom.cfgPhoneboxToken.value = state.settings.PHONEBOX_TOKEN;
   dom.cfgSpotifyClientId.value = state.settings.SPOTIFY_CLIENT_ID;
+  if (dom.spotifyRedirectUriHint) {
+    dom.spotifyRedirectUriHint.textContent = getSpotifyRedirectUri();
+  }
   dom.phoneboxDetails.open = state.settings.PHONEBOX_ENABLED;
   dom.integrationsDetails.open = Boolean(state.settings.SPOTIFY_CLIENT_ID);
 }
@@ -1969,6 +1975,7 @@ function initPlaylistsEvents() {
     .then((connected) => {
       if (connected) {
         showToast('Cuenta de Spotify conectada.', 'success');
+        goToSlide(SLIDE_MUSIC, false);
       }
       refreshPlaylistsStrip();
     })
@@ -1988,7 +1995,7 @@ function initPlaylistsEvents() {
     if (!state.settings.SPOTIFY_CLIENT_ID) {
       openSettingsModal();
       dom.integrationsDetails.open = true;
-      showToast('Introduce tu SPOTIFY_CLIENT_ID en Ajustes → Spotify y Discord.');
+      showToast('Introduce tu SPOTIFY_CLIENT_ID en Ajustes → Spotify.');
       return;
     }
     try {
@@ -2029,8 +2036,17 @@ function initPlaylistsEvents() {
     renderPlaylistsStrip();
 
     try {
-      if (uri.startsWith('spotify:') && isSpotifyConnected() && state.settings.SPOTIFY_CLIENT_ID) {
-        const ok = await playSpotifyContext(state.settings.SPOTIFY_CLIENT_ID, uri);
+      if (
+        /^spotify:(playlist|album|artist|show):/i.test(uri) &&
+        isSpotifyConnected() &&
+        state.settings.SPOTIFY_CLIENT_ID
+      ) {
+        let ok = false;
+        try {
+          ok = await playSpotifyContext(state.settings.SPOTIFY_CLIENT_ID, uri);
+        } catch {
+          ok = false;
+        }
         if (ok) {
           showToast('Cambiando playlist en Spotify...', 'success');
           setTimeout(() => pcBridge.pollOnce(() => state.settings, updatePcUi), 700);
@@ -2043,7 +2059,7 @@ function initPlaylistsEvents() {
         showToast('Abriendo playlist en el PC...', 'success');
         setTimeout(() => pcBridge.pollOnce(() => state.settings, updatePcUi), 1200);
       } else {
-        showToast('Activa Monitor PC o conecta Spotify para reproducir.', 'error');
+        showToast('Para abrir playlists sin Spotify Premium o con el PC inactivo, activa App Dock PC.', 'error');
       }
     } catch (err) {
       showToast(err.message || 'No se pudo abrir la playlist.', 'error');
@@ -2222,26 +2238,42 @@ function registerServiceWorker() {
 
 function applyRemoteConfigFromHash() {
   const rawHash = (window.location.hash || '').replace(/^#/, '');
-  if (!rawHash || !rawHash.includes('pb_url=')) return false;
+  if (!rawHash || (!rawHash.includes('pb_url=') && !rawHash.includes('sp_id='))) return false;
 
   const params = new URLSearchParams(rawHash);
   const pbUrl = (params.get('pb_url') || '').trim();
   const pbToken = (params.get('pb_token') || '').trim();
-  if (!isSafeHttpUrl(pbUrl)) return false;
+  const spId = (params.get('sp_id') || '').trim();
 
-  saveSettings({
-    ...state.settings,
-    PHONEBOX_ENABLED: true,
-    PHONEBOX_URL: pbUrl.replace(/\/+$/, ''),
-    PHONEBOX_TOKEN: pbToken || state.settings.PHONEBOX_TOKEN
-  });
+  const hasValidPb = isSafeHttpUrl(pbUrl);
+  const hasValidSp = /^[A-Za-z0-9]{16,64}$/.test(spId);
+  if (!hasValidPb && !hasValidSp) return false;
 
+  const next = { ...state.settings };
+  if (hasValidPb) {
+    next.PHONEBOX_ENABLED = true;
+    next.PHONEBOX_URL = pbUrl.replace(/\/+$/, '');
+    next.PHONEBOX_TOKEN = pbToken || state.settings.PHONEBOX_TOKEN;
+  }
+  if (hasValidSp) {
+    next.SPOTIFY_CLIENT_ID = spId;
+  }
+
+  saveSettings(next);
   window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
-  showToast('Conexión remota con App Dock PC guardada en este dispositivo.', 'success');
+  if (hasValidPb && hasValidSp) {
+    showToast('Conexión remota PC y Spotify ID guardados en este dispositivo.', 'success');
+  } else if (hasValidPb) {
+    showToast('Conexión remota con App Dock PC guardada en este dispositivo.', 'success');
+  } else {
+    showToast('Spotify Client ID guardado en este dispositivo.', 'success');
+  }
   return true;
 }
 
 function startAppServices() {
+  const hashApplied = applyRemoteConfigFromHash();
+
   if (!state.servicesStarted) {
     state.servicesStarted = true;
     initDeckNavigation();
@@ -2254,6 +2286,7 @@ function startAppServices() {
     window.addEventListener('hashchange', () => {
       if (applyRemoteConfigFromHash()) {
         refreshPcBridge();
+        refreshPlaylistsStrip();
       }
     });
 
@@ -2266,9 +2299,10 @@ function startAppServices() {
         syncCalendars({ forceReal: true });
       }
     }, AUTO_REFRESH_MS);
+  } else if (hashApplied) {
+    refreshPlaylistsStrip();
   }
 
-  applyRemoteConfigFromHash();
   syncCalendars();
   refreshPcBridge();
 }

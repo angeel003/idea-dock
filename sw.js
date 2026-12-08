@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ideadock-shell-v16';
+const CACHE_NAME = 'ideadock-shell-v17';
 
 const SHELL_ASSETS = [
   './',
@@ -8,7 +8,6 @@ const SHELL_ASSETS = [
   './js/auth-config.js',
   './js/spotify-client.js',
   './js/ics-parser.js',
-  './js/ai-voice.js',
   './js/pc-bridge.js',
   './manifest.json',
   './icon.svg'

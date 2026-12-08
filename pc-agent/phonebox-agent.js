@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { DiscordRpcClient } = require('./discord-rpc');
+const { DiscordBotClient } = require('./discord-bot');
 
 const PORT = Number(process.env.PHONEBOX_PORT) || 8765;
 const HOST = process.env.PHONEBOX_HOST || '0.0.0.0';
@@ -320,6 +321,7 @@ class WinHelperClient {
 
 const helper = new WinHelperClient();
 const discordRpc = new DiscordRpcClient();
+const discordBot = new DiscordBotClient();
 
 // --- Colector CPU y RAM en Node.js puro (coste casi cero) ---
 let prevCpuTicks = readCpuTicks();
@@ -688,6 +690,12 @@ setInterval(() => {
   }
 }, 8000);
 
+setInterval(() => {
+  if (cache.lastClientAt > 0 && Date.now() - cache.lastClientAt > 5 * 60 * 1000 && discordBot.isConnected()) {
+    discordBot.close();
+  }
+}, 60000);
+
 // --- Servidor HTTP ---
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -931,6 +939,15 @@ const server = http.createServer(async (req, res) => {
       running = false;
     }
 
+    if (discordBot.isConfigured()) {
+      await discordBot.ensureConnected().catch(() => {});
+      sendJson(res, 200, {
+        running,
+        ...discordBot.getStatus()
+      });
+      return;
+    }
+
     if (running && discordRpc.config.clientId && !discordRpc.state.rpcConnected) {
       await discordRpc.ensureConnected().catch(() => {});
     }
@@ -945,6 +962,19 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/discord/config') {
     try {
       const body = await readJsonBody(req);
+      const hasBotFields =
+        Object.prototype.hasOwnProperty.call(body, 'botToken') ||
+        Object.prototype.hasOwnProperty.call(body, 'userId');
+      if (hasBotFields || (!Object.prototype.hasOwnProperty.call(body, 'clientSecret') && discordBot.isConfigured())) {
+        const status = await discordBot.configure({
+          botToken: body.botToken,
+          userId: body.userId,
+          clientId: body.clientId
+        });
+        sendJson(res, 200, status);
+        return;
+      }
+
       const forceRenew = Boolean(body.forceRenew);
       const hasClientId = Object.prototype.hasOwnProperty.call(body, 'clientId');
       const hasClientSecret = Object.prototype.hasOwnProperty.call(body, 'clientSecret');
@@ -965,7 +995,7 @@ const server = http.createServer(async (req, res) => {
       });
       sendJson(res, 200, status);
     } catch (err) {
-      sendJson(res, 400, { error: err.message || 'Error al configurar Discord RPC' });
+      sendJson(res, 400, { error: err.message || 'Error al configurar Discord' });
     }
     return;
   }
@@ -974,8 +1004,17 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req);
       const action = typeof body.action === 'string' ? body.action.trim() : '';
+      const botActive = discordBot.isConfigured() && discordBot.state.authorized;
 
       if (action === 'toggle_mute') {
+        if (botActive) {
+          const vks = Array.isArray(body.hotkey) && body.hotkey.length ? body.hotkey : [0x11, 0x10, 0x4D];
+          await helper.send({ cmd: 'send_hotkey', vks }, 2500);
+          const vs = { ...discordBot.getStatus().voiceSettings };
+          vs.mute = !vs.mute;
+          sendJson(res, 200, { ok: true, mode: 'bot-hotkey', voiceSettings: vs });
+          return;
+        }
         if (discordRpc.state.authorized) {
           const vs = await discordRpc.setMute(!discordRpc.state.voiceSettings.mute);
           sendJson(res, 200, { ok: true, mode: 'rpc', voiceSettings: vs });
@@ -989,6 +1028,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (action === 'toggle_deafen') {
+        if (botActive) {
+          const vks = Array.isArray(body.hotkey) && body.hotkey.length ? body.hotkey : [0x11, 0x10, 0x44];
+          await helper.send({ cmd: 'send_hotkey', vks }, 2500);
+          const vs = { ...discordBot.getStatus().voiceSettings };
+          vs.deaf = !vs.deaf;
+          sendJson(res, 200, { ok: true, mode: 'bot-hotkey', voiceSettings: vs });
+          return;
+        }
         if (discordRpc.state.authorized) {
           const vs = await discordRpc.setDeaf(!discordRpc.state.voiceSettings.deaf);
           sendJson(res, 200, { ok: true, mode: 'rpc', voiceSettings: vs });
@@ -1002,6 +1049,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (action === 'leave') {
+        if (botActive) {
+          const st = await discordBot.leaveVoice();
+          sendJson(res, 200, { ok: true, mode: 'bot', status: st });
+          return;
+        }
         if (discordRpc.state.authorized) {
           const st = await discordRpc.selectVoiceChannel(null);
           sendJson(res, 200, { ok: true, mode: 'rpc', status: st });
@@ -1013,12 +1065,27 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         sendJson(res, 400, {
-          error: 'Configura un atajo para desconectar en Ajustes (o activa Discord RPC) para salir de llamada.'
+          error: 'Configura el Bot de Discord (o un atajo para desconectar) para salir de llamada.'
         });
         return;
       }
 
       if (action === 'select_channel') {
+        if (botActive && body.channelId) {
+          try {
+            const st = await discordBot.moveToChannel(body.guildId, String(body.channelId));
+            sendJson(res, 200, { ok: true, mode: 'bot', status: st });
+            return;
+          } catch (botErr) {
+            if (body.guildId) {
+              const fallbackUri = `discord://-/channels/${body.guildId}/${body.channelId}`;
+              await helper.send({ cmd: 'open_uri', uri: fallbackUri }, 3500);
+              sendJson(res, 200, { ok: true, mode: 'uri', uri: fallbackUri });
+              return;
+            }
+            throw botErr;
+          }
+        }
         if (discordRpc.state.authorized && body.channelId) {
           const st = await discordRpc.selectVoiceChannel(String(body.channelId));
           sendJson(res, 200, { ok: true, mode: 'rpc', status: st });
@@ -1032,6 +1099,8 @@ const server = http.createServer(async (req, res) => {
           const m = /^https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com(\/channels\/[^\s?#]+)/i.exec(rawUrl);
           if (m) {
             discordUri = `discord://-${m[1]}`;
+          } else if (body.guildId && body.channelId) {
+            discordUri = `discord://-/channels/${body.guildId}/${body.channelId}`;
           }
         }
         if (!discordUri) {
@@ -1128,12 +1197,14 @@ server.on('error', (err) => {
 });
 
 process.on('SIGINT', () => {
+  discordBot.close();
   discordRpc.close();
   helper.shutdown();
   process.exit(0);
 });
 
 process.on('SIGTERM', () => {
+  discordBot.close();
   discordRpc.close();
   helper.shutdown();
   process.exit(0);

@@ -1,6 +1,7 @@
 const PLAYLISTS_STORAGE_KEY = 'ideadock_playlists_v1';
 const SPOTIFY_AUTH_KEY = 'ideadock_spotify_auth_v1';
 const SPOTIFY_PKCE_TEMP_KEY = 'ideadock_spotify_pkce_tmp';
+const SPOTIFY_PKCE_TTL_MS = 10 * 60 * 1000;
 
 const DEFAULT_PLAYLISTS = [
   {
@@ -119,8 +120,26 @@ export function markPlaylistUsed(uri) {
 }
 
 /* --- Spotify Web API PKCE (Opcional, 100% estático en el navegador) --- */
-function getRedirectUri() {
+export function getSpotifyRedirectUri() {
   return `${window.location.origin}${window.location.pathname}`;
+}
+
+function clearPkceTemp() {
+  try {
+    localStorage.removeItem(SPOTIFY_PKCE_TEMP_KEY);
+  } catch {
+    // Ignorar error de almacenamiento
+  }
+  try {
+    sessionStorage.removeItem(SPOTIFY_PKCE_TEMP_KEY);
+  } catch {
+    // Ignorar error de almacenamiento
+  }
+}
+
+function cleanOAuthQueryParams() {
+  const cleanUrl = `${window.location.origin}${window.location.pathname}${window.location.hash}`;
+  window.history.replaceState({}, document.title, cleanUrl);
 }
 
 function randomVerifier(length = 64) {
@@ -148,7 +167,7 @@ export function isSpotifyConnected() {
 
 export function disconnectSpotify() {
   localStorage.removeItem(SPOTIFY_AUTH_KEY);
-  sessionStorage.removeItem(SPOTIFY_PKCE_TEMP_KEY);
+  clearPkceTemp();
 }
 
 export async function startSpotifyLogin(clientId) {
@@ -165,12 +184,19 @@ export async function startSpotifyLogin(clientId) {
   const challenge = base64UrlEncode(digest);
   const state = randomVerifier(16);
 
-  sessionStorage.setItem(SPOTIFY_PKCE_TEMP_KEY, JSON.stringify({ verifier, state, clientId: cleanId }));
+  const tempPayload = JSON.stringify({
+    verifier,
+    state,
+    clientId: cleanId,
+    createdAt: Date.now()
+  });
+  localStorage.setItem(SPOTIFY_PKCE_TEMP_KEY, tempPayload);
+  sessionStorage.setItem(SPOTIFY_PKCE_TEMP_KEY, tempPayload);
 
   const params = new URLSearchParams({
     client_id: cleanId,
     response_type: 'code',
-    redirect_uri: getRedirectUri(),
+    redirect_uri: getSpotifyRedirectUri(),
     code_challenge_method: 'S256',
     code_challenge: challenge,
     state,
@@ -182,29 +208,45 @@ export async function startSpotifyLogin(clientId) {
 
 export async function handleSpotifyCallback(clientId) {
   const params = new URLSearchParams(window.location.search);
+  const oauthError = params.get('error');
+  if (oauthError) {
+    clearPkceTemp();
+    cleanOAuthQueryParams();
+    throw new Error(`Spotify rechazó la conexión: ${oauthError}.`);
+  }
+
   const code = params.get('code');
   const state = params.get('state');
   if (!code) return false;
 
-  const tempRaw = sessionStorage.getItem(SPOTIFY_PKCE_TEMP_KEY);
-  if (!tempRaw) return false;
+  const tempRaw = localStorage.getItem(SPOTIFY_PKCE_TEMP_KEY) || sessionStorage.getItem(SPOTIFY_PKCE_TEMP_KEY);
+  clearPkceTemp();
+
+  if (!tempRaw) {
+    cleanOAuthQueryParams();
+    throw new Error('La sesión de inicio de Spotify expiró. Inténtalo de nuevo.');
+  }
 
   let temp;
   try {
     temp = JSON.parse(tempRaw);
   } catch {
-    return false;
+    cleanOAuthQueryParams();
+    throw new Error('La sesión de inicio de Spotify expiró. Inténtalo de nuevo.');
   }
 
-  if (temp.state !== state) return false;
-  sessionStorage.removeItem(SPOTIFY_PKCE_TEMP_KEY);
+  const expired = !temp?.createdAt || Date.now() - Number(temp.createdAt) > SPOTIFY_PKCE_TTL_MS;
+  if (expired || temp.state !== state || !temp.verifier) {
+    cleanOAuthQueryParams();
+    throw new Error('La sesión de inicio de Spotify expiró. Inténtalo de nuevo.');
+  }
 
   const usedClientId = (clientId || temp.clientId || '').trim();
   const body = new URLSearchParams({
     client_id: usedClientId,
     grant_type: 'authorization_code',
     code,
-    redirect_uri: getRedirectUri(),
+    redirect_uri: getSpotifyRedirectUri(),
     code_verifier: temp.verifier
   });
 
@@ -216,6 +258,7 @@ export async function handleSpotifyCallback(clientId) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
+    cleanOAuthQueryParams();
     throw new Error(data.error_description || 'No se pudo completar la conexión con Spotify.');
   }
 
@@ -228,8 +271,7 @@ export async function handleSpotifyCallback(clientId) {
     })
   );
 
-  const cleanUrl = `${window.location.origin}${window.location.pathname}${window.location.hash}`;
-  window.history.replaceState({}, document.title, cleanUrl);
+  cleanOAuthQueryParams();
   return true;
 }
 
@@ -329,15 +371,45 @@ export async function fetchSpotifyPlaylists(clientId) {
 }
 
 export async function playSpotifyContext(clientId, uri) {
+  if (!/^spotify:(playlist|album|artist|show):/i.test(uri)) return false;
   const token = await getSpotifyToken(clientId);
   if (!token) return false;
+
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json'
+  };
+
   const res = await fetch('https://api.spotify.com/v1/me/player/play', {
     method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
+    headers,
     body: JSON.stringify({ context_uri: uri })
   });
-  return res.ok || res.status === 204;
+  if (res.ok || res.status === 204) return true;
+
+  if (res.status === 404) {
+    const devRes = await fetch('https://api.spotify.com/v1/me/player/devices', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!devRes.ok) return false;
+    const devJson = await devRes.json().catch(() => ({}));
+    const devices = Array.isArray(devJson?.devices) ? devJson.devices : [];
+    const target =
+      devices.find((d) => d?.id && d.is_active) ||
+      devices.find((d) => d?.id && d.type === 'Computer') ||
+      devices.find((d) => d?.id);
+    if (!target?.id) return false;
+
+    const retryRes = await fetch(
+      `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(target.id)}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ context_uri: uri })
+      }
+    );
+    return retryRes.ok || retryRes.status === 204;
+  }
+
+  return false;
 }
