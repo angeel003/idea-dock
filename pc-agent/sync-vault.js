@@ -198,9 +198,108 @@ async function runCli() {
   }
 }
 
+async function runStdinJson() {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  const rawInput = Buffer.concat(chunks).toString('utf8').trim();
+  const data = rawInput ? JSON.parse(rawInput) : {};
+
+  const password = String(data.password || '');
+  if (!password || password.length < 4) {
+    console.log(JSON.stringify({ ok: false, pushed: false, error: 'Escribe la contraseña (mínimo 4 caracteres).' }));
+    return;
+  }
+
+  const currentAuth = readCurrentAuthConfig();
+  const computed = hashLockPassword(currentAuth.salt, password);
+  let nextHash = currentAuth.lockHash;
+  if (currentAuth.lockHash && computed !== currentAuth.lockHash) {
+    if (!data.replacePassword) {
+      console.log(
+        JSON.stringify({
+          ok: false,
+          pushed: false,
+          error: 'La contraseña no coincide con el bloqueo actual (marca "Reemplazar contraseña" si quieres cambiarla).'
+        })
+      );
+      return;
+    }
+    nextHash = computed;
+  }
+  if (!nextHash) nextHash = computed;
+
+  const pbUrl = String(data.pbUrl || '').trim().replace(/\/+$/, '');
+  const pbToken = String(data.pbToken || '').trim();
+  const spotifyId = String(data.spotifyId || '').trim();
+  const appleIcs = String(data.appleIcs || '').trim();
+  const teamsIcs = String(data.teamsIcs || '').trim();
+
+  const payload = {
+    PHONEBOX_ENABLED: Boolean(pbUrl),
+    PHONEBOX_URL: pbUrl,
+    PHONEBOX_TOKEN: pbToken
+  };
+  if (spotifyId) payload.SPOTIFY_CLIENT_ID = spotifyId;
+  if (appleIcs) payload.APPLE_ICS_URL = appleIcs;
+  if (teamsIcs) payload.TEAMS_ICS_URL = teamsIcs;
+
+  const encrypted = encryptVaultPayload(password, payload);
+  writeAuthConfig({
+    salt: currentAuth.salt,
+    lockHash: nextHash,
+    encryptedConfig: encrypted
+  });
+
+  if (!data.gitPush) {
+    console.log(JSON.stringify({ ok: true, pushed: false, message: 'Bóveda cifrada guardada en js/auth-config.js.' }));
+    return;
+  }
+
+  const addRes = await execPromise('git', ['add', 'js/auth-config.js']);
+  const commitRes = await execPromise('git', ['commit', '-m', 'Update encrypted synced config']);
+  const nothingToCommit = /nothing to commit/i.test(`${commitRes.stdout}\n${commitRes.stderr}`);
+  if (!addRes.ok || (!commitRes.ok && !nothingToCommit)) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        pushed: false,
+        error: commitRes.stderr || addRes.stderr || 'No se pudo hacer commit.'
+      })
+    );
+    return;
+  }
+
+  const pushRes = await execPromise('git', ['push', 'origin', 'main'], { timeout: 30000 });
+  if (!pushRes.ok) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        pushed: false,
+        error: pushRes.stderr || 'Guardado localmente, pero falló git push.'
+      })
+    );
+    return;
+  }
+
+  console.log(
+    JSON.stringify({
+      ok: true,
+      pushed: true,
+      message: 'Cifrado y subido a GitHub Pages. Espera ~1 min y abre la web.'
+    })
+  );
+}
+
 if (require.main === module) {
-  runCli().catch((err) => {
-    console.error('Error:', err.message);
+  const runner = process.argv.includes('--stdin-json') ? runStdinJson : runCli;
+  runner().catch((err) => {
+    if (process.argv.includes('--stdin-json')) {
+      console.log(JSON.stringify({ ok: false, pushed: false, error: err.message }));
+    } else {
+      console.error('Error:', err.message);
+    }
     process.exit(1);
   });
 }
