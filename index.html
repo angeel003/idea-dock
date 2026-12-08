@@ -236,7 +236,7 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
               </div>
               <h3>Conecta tu PC como pantalla secundaria</h3>
-              <p class="placeholder-text">Desactivado por defecto (0 peticiones de red). Ejecuta <code>Iniciar Idea Dock.bat</code> (o <code>iniciar-todo-remoto.bat</code>) en tu Windows y pulsa el botón para ver CPU, RAM, GPU, música y procesos en tiempo real.</p>
+              <p class="placeholder-text">Desactivado por defecto (0 peticiones de red). Abre <code>App Dock PC</code> en tu ordenador y pulsa el botón para ver CPU, RAM, GPU, música y procesos en tiempo real.</p>
               <div class="pc-offline-actions">
                 <button id="pc-quick-enable-btn" class="primary-btn" type="button">Activar Monitor PC (localhost:8765)</button>
                 <button id="pc-open-settings-btn" class="secondary-btn" type="button">Configurar IP del móvil</button>
@@ -248,8 +248,12 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
               </div>
               <h3>PC apagado o sin conexión</h3>
-              <p class="placeholder-text">No hay respuesta del agente App Dock PC. Comprueba que <code>Iniciar Idea Dock.bat</code> esté abierto en tu PC y que tu móvil esté en la misma red o Tailscale.</p>
-              <button id="pc-retry-btn" class="primary-btn" type="button">Reintentar conexión</button>
+              <p class="placeholder-text">No hay respuesta del agente App Dock PC. Comprueba que <code>App Dock PC</code> esté activo en tu ordenador y que Tailscale esté conectado en este móvil.</p>
+              <p id="pc-offline-reason" class="field-hint"></p>
+              <div class="pc-offline-actions">
+                <button id="pc-retry-btn" class="primary-btn" type="button">Reintentar conexión</button>
+                <button id="pc-offline-settings-btn" class="secondary-btn" type="button">Abrir Ajustes</button>
+              </div>
             </div>
 
             <div id="pc-online-view" class="monitor-online-layout hidden">

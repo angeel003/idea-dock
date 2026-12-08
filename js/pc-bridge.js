@@ -1,4 +1,4 @@
-export const DEFAULT_TIMEOUT_MS = 3500;
+export const DEFAULT_TIMEOUT_MS = 6500;
 
 function validatePhoneBoxConfig(config) {
   if (!config?.PHONEBOX_ENABLED) {

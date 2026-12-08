@@ -215,7 +215,9 @@ const dom = {
   pcOpenSettingsBtn: document.getElementById('pc-open-settings-btn'),
   pcOfflineView: document.getElementById('pc-offline-view'),
   pcOnlineView: document.getElementById('pc-online-view'),
+  pcOfflineReason: document.getElementById('pc-offline-reason'),
   pcRetryBtn: document.getElementById('pc-retry-btn'),
+  pcOfflineSettingsBtn: document.getElementById('pc-offline-settings-btn'),
   ringCpu: document.getElementById('ring-cpu'),
   metricCpuVal: document.getElementById('metric-cpu-val'),
   metricCpuSub: document.getElementById('metric-cpu-sub'),
@@ -1657,6 +1659,9 @@ function updatePcUi(status) {
     dom.pcCardBadge.textContent = 'PC Apagado';
     dom.pcBatteryBadge.classList.add('hidden');
     dom.pcUptime.textContent = '';
+    if (dom.pcOfflineReason) {
+      dom.pcOfflineReason.textContent = `${state.settings.PHONEBOX_URL || '(sin URL)'} · ${status.error || 'Sin respuesta'}`;
+    }
     dom.pcOfflineView.classList.remove('hidden');
     dom.pcOnlineView.classList.add('hidden');
 
@@ -1983,6 +1988,7 @@ function initPcEvents() {
     dom.phoneboxDetails.open = true;
   };
   dom.pcOpenSettingsBtn.addEventListener('click', openPhoneBoxSettings);
+  if (dom.pcOfflineSettingsBtn) dom.pcOfflineSettingsBtn.addEventListener('click', openPhoneBoxSettings);
   dom.musicOpenSettingsBtn.addEventListener('click', openPhoneBoxSettings);
 
   dom.pcDisableBtn.addEventListener('click', () => {
