@@ -9,13 +9,16 @@ import {
   PcBridge,
   addCustomPcApp,
   deleteCustomPcApp,
+  fetchAudioMixer,
   fetchMediaArtwork,
   fetchPcApps,
   fetchPcProcesses,
   killPcProcess,
   launchPcApp,
   openMediaUri,
-  sendMediaControl
+  sendMediaControl,
+  setAppVolume,
+  setMasterVolume
 } from './pc-bridge.js';
 import {
   addLocalPlaylist,
@@ -28,8 +31,10 @@ import {
   markPlaylistUsed,
   playSpotifyContext,
   removeLocalPlaylist,
+  seekSpotify,
   startSpotifyLogin
 } from './spotify-client.js';
+import { fetchLyricsForTrack } from './lyrics-client.js';
 import { PUBLIC_LOCK_HASH, PUBLIC_LOCK_SALT } from './auth-config.js';
 
 const SETTINGS_STORAGE_KEY = 'ideadock_settings_v1';
@@ -92,7 +97,50 @@ const state = {
     gpu1: []
   },
   currentArtworkId: '',
-  currentArtworkUrl: ''
+  currentArtworkUrl: '',
+  playbackClock: {
+    active: false,
+    isPlaying: false,
+    trackKey: '',
+    basePosSec: 0,
+    durationSec: 0,
+    anchorMs: 0,
+    isSeeking: false,
+    lastRenderedSec: -1,
+    title: '',
+    artist: '',
+    album: ''
+  },
+  lyrics: {
+    open: false,
+    trackKey: '',
+    loading: false,
+    data: null,
+    activeLineIdx: -1
+  },
+  mixer: {
+    pollTimerId: null,
+    masterThrottleAt: 0,
+    appThrottleMap: new Map(),
+    masterData: { volume: 100, muted: false },
+    sessions: []
+  },
+  smoothMetrics: {
+    initialized: false,
+    animRafId: null,
+    lastFrameMs: 0,
+    gpu0Available: false,
+    gpu1Present: false,
+    gpu1Available: false,
+    cpu: { cur: 0, target: 0 },
+    ram: { cur: 0, target: 0 },
+    disk: { cur: 0, target: 0 },
+    gpu0: { cur: 0, target: 0 },
+    gpu1: { cur: 0, target: 0 },
+    netNorm: { cur: 0, target: 0 },
+    rxKBs: { cur: 0, target: 0 },
+    txKBs: { cur: 0, target: 0 }
+  }
 };
 
 const pcBridge = new PcBridge();
@@ -113,6 +161,7 @@ const dom = {
   syncText: document.getElementById('sync-text'),
   pcPill: document.getElementById('pc-pill'),
   pcText: document.getElementById('pc-text'),
+  openMixerBtn: document.getElementById('open-mixer-btn'),
   fullscreenBtn: document.getElementById('fullscreen-btn'),
   openSettingsBtn: document.getElementById('open-settings-btn'),
   deckViewport: document.getElementById('deck-viewport'),
@@ -206,13 +255,20 @@ const dom = {
   mediaAppPill: document.getElementById('media-app-pill'),
   mediaEq: document.getElementById('media-eq'),
   mediaStatusBadge: document.getElementById('media-status-badge'),
+  lyricsToggleBtn: document.getElementById('lyrics-toggle-btn'),
+  musicMixerBtn: document.getElementById('music-mixer-btn'),
   mediaTitle: document.getElementById('media-title'),
   mediaArtist: document.getElementById('media-artist'),
   mediaAlbum: document.getElementById('media-album'),
   mediaProgressWrap: document.getElementById('media-progress-wrap'),
   mediaProgressFill: document.getElementById('media-progress-fill'),
+  mediaSeekSlider: document.getElementById('media-seek-slider'),
   mediaTimeCur: document.getElementById('media-time-cur'),
   mediaTimeDur: document.getElementById('media-time-dur'),
+  lyricsPanel: document.getElementById('lyrics-panel'),
+  lyricsTrackTitle: document.getElementById('lyrics-track-title'),
+  lyricsCloseBtn: document.getElementById('lyrics-close-btn'),
+  lyricsBody: document.getElementById('lyrics-body'),
   mediaVolLabel: document.getElementById('media-vol-label'),
   mediaVolSlider: document.getElementById('media-vol-slider'),
   mediaPlayPauseBtn: document.getElementById('media-play-pause-btn'),
@@ -273,6 +329,13 @@ const dom = {
   exportJsonBtn: document.getElementById('export-json-btn'),
   importJsonBtn: document.getElementById('import-json-btn'),
   importJsonInput: document.getElementById('import-json-input'),
+  mixerDialog: document.getElementById('mixer-dialog'),
+  closeMixerBtn: document.getElementById('close-mixer-btn'),
+  mixerRefreshBtn: document.getElementById('mixer-refresh-btn'),
+  mixerMasterMute: document.getElementById('mixer-master-mute'),
+  mixerMasterSlider: document.getElementById('mixer-master-slider'),
+  mixerMasterVal: document.getElementById('mixer-master-val'),
+  mixerAppsList: document.getElementById('mixer-apps-list'),
   toastContainer: document.getElementById('toast-container')
 };
 
@@ -932,8 +995,33 @@ function pushHistory(key, value) {
   }
 }
 
-function renderSparkline(areaEl, lineEl, values) {
-  const pts = values.length === 1 ? [values[0], values[0]] : values;
+function buildSmoothCurvePath(coords, minY, maxY) {
+  if (coords.length < 2) return '';
+  if (coords.length === 2) {
+    return `M ${coords[0].x} ${coords[0].y} L ${coords[1].x} ${coords[1].y}`;
+  }
+  const tension = 0.22;
+  let d = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i === 0 ? 0 : i - 1];
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    const p3 = coords[i + 2 < coords.length ? i + 2 : i + 1];
+
+    const cp1x = Number((p1.x + (p2.x - p0.x) * tension).toFixed(1));
+    const cp1y = Number(Math.min(maxY, Math.max(minY, p1.y + (p2.y - p0.y) * tension)).toFixed(1));
+    const cp2x = Number((p2.x - (p3.x - p1.x) * tension).toFixed(1));
+    const cp2y = Number(Math.min(maxY, Math.max(minY, p2.y - (p3.y - p1.y) * tension)).toFixed(1));
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function renderSparkline(areaEl, lineEl, values, liveTail) {
+  let pts = values.length === 1 ? [values[0], values[0]] : [...values];
+  if (pts.length >= 2 && typeof liveTail === 'number' && Number.isFinite(liveTail)) {
+    pts[pts.length - 1] = Math.min(100, Math.max(0, liveTail));
+  }
   if (pts.length < 2) {
     areaEl.setAttribute('d', '');
     lineEl.setAttribute('d', '');
@@ -952,7 +1040,7 @@ function renderSparkline(areaEl, lineEl, values) {
     return { x, y };
   });
 
-  const linePath = coords.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  const linePath = buildSmoothCurvePath(coords, padY, h - padY);
   const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${h} L 0 ${h} Z`;
   lineEl.setAttribute('d', linePath);
   areaEl.setAttribute('d', areaPath);
@@ -1027,6 +1115,178 @@ function updatePlayPauseIcon(isPlaying) {
   }
 }
 
+function getLiveMediaPositionSec() {
+  const clk = state.playbackClock;
+  if (!clk.active || clk.durationSec <= 0) return 0;
+  if (!clk.isPlaying) return Math.min(clk.durationSec, Math.max(0, clk.basePosSec));
+  const elapsed = Math.max(0, (performance.now() - clk.anchorMs) / 1000);
+  return Math.min(clk.durationSec, Math.max(0, clk.basePosSec + elapsed));
+}
+
+function updatePlaybackProgressUi(posSec, durationSec) {
+  if (!durationSec || durationSec <= 0) return;
+  const clampedPos = Math.min(durationSec, Math.max(0, posSec));
+  const pct = (clampedPos / durationSec) * 100;
+  const pctStr = `${pct.toFixed(2)}%`;
+
+  dom.mediaProgressFill.style.width = pctStr;
+  if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = pctStr;
+
+  if (!state.playbackClock.isSeeking && dom.mediaSeekSlider) {
+    dom.mediaSeekSlider.max = String(durationSec);
+    dom.mediaSeekSlider.step = '0.25';
+    dom.mediaSeekSlider.value = clampedPos.toFixed(2);
+  }
+
+  const wholeSec = Math.floor(clampedPos);
+  if (wholeSec !== state.playbackClock.lastRenderedSec) {
+    state.playbackClock.lastRenderedSec = wholeSec;
+    dom.mediaTimeCur.textContent = formatTrackTime(wholeSec);
+  }
+
+  if (state.lyrics.open && state.lyrics.data?.synced) {
+    updateActiveLyricLine(clampedPos);
+  }
+}
+
+async function seekCurrentTrack(targetSec) {
+  const clk = state.playbackClock;
+  if (!clk.active || clk.durationSec <= 0) return;
+  const clamped = Math.min(clk.durationSec, Math.max(0, Number(targetSec) || 0));
+
+  clk.basePosSec = clamped;
+  clk.anchorMs = performance.now();
+  clk.lastRenderedSec = -1;
+  updatePlaybackProgressUi(clamped, clk.durationSec);
+
+  try {
+    const res = await sendMediaControl(state.settings, 'seek', { positionSec: clamped });
+    if (res?.supported) {
+      setTimeout(() => pcBridge.pollOnce(() => state.settings, updatePcUi), 450);
+      return;
+    }
+    if (isSpotifyConnected() && state.settings.SPOTIFY_CLIENT_ID) {
+      const spOk = await seekSpotify(state.settings.SPOTIFY_CLIENT_ID, clamped * 1000);
+      if (spOk) {
+        setTimeout(() => pcBridge.pollOnce(() => state.settings, updatePcUi), 450);
+        return;
+      }
+    }
+    showToast('Este reproductor no permite saltar desde Windows SMTC.', 'error');
+  } catch (err) {
+    showToast(err.message || 'No se pudo cambiar la posición.', 'error');
+  }
+}
+
+function updateActiveLyricLine(posSec) {
+  const lines = state.lyrics.data?.lines;
+  if (!Array.isArray(lines) || lines.length === 0) return;
+
+  let activeIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (posSec + 0.25 >= lines[i].timeSec) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  if (activeIdx === state.lyrics.activeLineIdx) return;
+  state.lyrics.activeLineIdx = activeIdx;
+
+  const nodes = dom.lyricsBody.querySelectorAll('.lyric-line');
+  nodes.forEach((el, idx) => {
+    el.classList.toggle('is-active', idx === activeIdx);
+    el.classList.toggle('is-past', activeIdx >= 0 && idx < activeIdx);
+  });
+
+  if (activeIdx >= 0 && nodes[activeIdx]) {
+    nodes[activeIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function renderLyricsPanelContent() {
+  const clk = state.playbackClock;
+  dom.lyricsTrackTitle.textContent = clk.active
+    ? `${clk.title || 'Pista'} · ${clk.artist || 'Artista'}`
+    : 'Sin pista activa';
+
+  if (!clk.active || !clk.title) {
+    dom.lyricsBody.innerHTML = '<p class="placeholder-text">Reproduce una canción en el PC para buscar su letra.</p>';
+    return;
+  }
+
+  if (state.lyrics.loading) {
+    dom.lyricsBody.innerHTML = '<p class="placeholder-text">Buscando letra sincronizada...</p>';
+    return;
+  }
+
+  const data = state.lyrics.data;
+  if (!data || !data.found) {
+    dom.lyricsBody.innerHTML = '<p class="placeholder-text">No se encontró letra para esta canción.</p>';
+    return;
+  }
+
+  if (data.synced && data.lines.length > 0) {
+    dom.lyricsBody.innerHTML = data.lines
+      .map(
+        (line, idx) =>
+          `<button type="button" class="lyric-line" data-lyric-sec="${escapeHtml(line.timeSec.toFixed(2))}" data-lyric-idx="${idx}">${escapeHtml(line.text)}</button>`
+      )
+      .join('');
+    state.lyrics.activeLineIdx = -1;
+    updateActiveLyricLine(getLiveMediaPositionSec());
+    return;
+  }
+
+  dom.lyricsBody.innerHTML = `<pre class="lyrics-plain">${escapeHtml(data.plain || '')}</pre>`;
+}
+
+async function loadLyricsForCurrentTrack() {
+  const clk = state.playbackClock;
+  if (!clk.active || !clk.title) {
+    state.lyrics.trackKey = '';
+    state.lyrics.data = null;
+    renderLyricsPanelContent();
+    return;
+  }
+
+  const targetKey = clk.trackKey;
+  state.lyrics.trackKey = targetKey;
+  state.lyrics.loading = true;
+  state.lyrics.activeLineIdx = -1;
+  renderLyricsPanelContent();
+
+  const res = await fetchLyricsForTrack({
+    title: clk.title,
+    artist: clk.artist,
+    album: clk.album,
+    durationSec: clk.durationSec
+  });
+
+  if (state.lyrics.trackKey !== targetKey) return;
+  state.lyrics.loading = false;
+  state.lyrics.data = res;
+  renderLyricsPanelContent();
+}
+
+function openLyricsPanel() {
+  state.lyrics.open = true;
+  dom.lyricsPanel.classList.remove('hidden');
+  dom.lyricsToggleBtn.setAttribute('aria-pressed', 'true');
+  if (state.lyrics.trackKey !== state.playbackClock.trackKey || !state.lyrics.data) {
+    loadLyricsForCurrentTrack();
+  } else {
+    renderLyricsPanelContent();
+  }
+}
+
+function closeLyricsPanel() {
+  state.lyrics.open = false;
+  dom.lyricsPanel.classList.add('hidden');
+  dom.lyricsToggleBtn.setAttribute('aria-pressed', 'false');
+}
+
 function renderMediaState(media) {
   dom.mediaStatusBadge.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
   dom.mediaEq.classList.remove('is-playing');
@@ -1035,6 +1295,16 @@ function renderMediaState(media) {
   }
 
   if (!media || !media.active) {
+    state.playbackClock.active = false;
+    state.playbackClock.isPlaying = false;
+    state.playbackClock.trackKey = '';
+    state.playbackClock.basePosSec = 0;
+    state.playbackClock.durationSec = 0;
+    state.playbackClock.lastRenderedSec = -1;
+    state.playbackClock.title = '';
+    state.playbackClock.artist = '';
+    state.playbackClock.album = '';
+
     dom.mediaStatusBadge.classList.add('badge-finished');
     dom.mediaStatusBadge.textContent = 'Sin reproducción';
     dom.mediaTitle.textContent = 'Sin pista activa';
@@ -1053,6 +1323,7 @@ function renderMediaState(media) {
     if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = '0%';
     updatePlayPauseIcon(false);
     clearMediaArtwork();
+    if (state.lyrics.open) renderLyricsPanelContent();
     return;
   }
 
@@ -1064,9 +1335,10 @@ function renderMediaState(media) {
 
   const title = media.title || 'Multimedia activa';
   const artist = media.artist || 'Artista desconocido';
+  const album = media.album || '';
   dom.mediaTitle.textContent = title;
   dom.mediaArtist.textContent = artist;
-  dom.mediaAlbum.textContent = media.album || '';
+  dom.mediaAlbum.textContent = album;
 
   if (dom.ovMusicStatus) {
     dom.ovMusicStatus.classList.add(isPlaying ? 'badge-active' : 'badge-upcoming');
@@ -1082,16 +1354,44 @@ function renderMediaState(media) {
     dom.mediaAppPill.classList.add('hidden');
   }
 
-  if (media.durationSec > 0) {
-    const pct = Math.min(100, Math.max(0, (media.positionSec / media.durationSec) * 100));
-    dom.mediaProgressFill.style.width = `${pct.toFixed(1)}%`;
-    if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = `${pct.toFixed(1)}%`;
-    dom.mediaTimeCur.textContent = formatTrackTime(media.positionSec);
-    dom.mediaTimeDur.textContent = formatTrackTime(media.durationSec);
+  const nextTrackKey = `${title}|${artist}|${album}`;
+  const durationSec = Math.max(0, Number(media.durationSec) || 0);
+  const reportedPosSec = Math.max(0, Number(media.positionSec) || 0);
+  const trackChanged = nextTrackKey !== state.playbackClock.trackKey;
+  const playStateChanged = isPlaying !== state.playbackClock.isPlaying;
+  const liveBefore = getLiveMediaPositionSec();
+
+  state.playbackClock.active = true;
+  state.playbackClock.title = title;
+  state.playbackClock.artist = artist;
+  state.playbackClock.album = album;
+  state.playbackClock.trackKey = nextTrackKey;
+  state.playbackClock.durationSec = durationSec;
+  state.playbackClock.isPlaying = isPlaying;
+
+  if (
+    trackChanged ||
+    playStateChanged ||
+    (!state.playbackClock.isSeeking && Math.abs(reportedPosSec - liveBefore) > 2.2)
+  ) {
+    state.playbackClock.basePosSec = reportedPosSec;
+    state.playbackClock.anchorMs = performance.now();
+    state.playbackClock.lastRenderedSec = -1;
+  }
+
+  if (durationSec > 0) {
+    dom.mediaTimeDur.textContent = formatTrackTime(durationSec);
     dom.mediaProgressWrap.classList.remove('hidden');
+    if (!state.playbackClock.isSeeking) {
+      updatePlaybackProgressUi(getLiveMediaPositionSec(), durationSec);
+    }
   } else {
     dom.mediaProgressWrap.classList.add('hidden');
     if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = '0%';
+  }
+
+  if (state.lyrics.open && trackChanged) {
+    loadLyricsForCurrentTrack();
   }
 
   const appName = media.appProcessName || media.app || 'Música';
@@ -1154,13 +1454,117 @@ function renderOverviewPerformance(opts) {
 
   dom.ovPcBadge.classList.add('badge-active');
   dom.ovPcBadge.textContent = opts.hostname || 'PC activo';
-  dom.ovCpuVal.textContent = `${opts.cpuPct}%`;
-  dom.ovRamVal.textContent = `${opts.ramPct}%`;
-  dom.ovGpuVal.textContent = `${opts.gpuPct}%`;
+  const cpuStr = `${Math.round(opts.cpuPct)}%`;
+  const ramStr = `${Math.round(opts.ramPct)}%`;
+  const gpuStr = `${Math.round(opts.gpuPct)}%`;
+  dom.ovCpuVal.textContent = cpuStr;
+  dom.ovRamVal.textContent = ramStr;
+  dom.ovGpuVal.textContent = gpuStr;
   dom.ovNetVal.textContent = formatNetRate(opts.netTotalKBs);
-  dom.ovCpuBar.style.width = `${Math.min(100, Math.max(0, opts.cpuPct))}%`;
-  dom.ovRamBar.style.width = `${Math.min(100, Math.max(0, opts.ramPct))}%`;
-  dom.ovGpuBar.style.width = `${Math.min(100, Math.max(0, opts.gpuPct))}%`;
+  dom.ovCpuBar.style.width = `${Math.min(100, Math.max(0, opts.cpuPct)).toFixed(1)}%`;
+  dom.ovRamBar.style.width = `${Math.min(100, Math.max(0, opts.ramPct)).toFixed(1)}%`;
+  dom.ovGpuBar.style.width = `${Math.min(100, Math.max(0, opts.gpuPct)).toFixed(1)}%`;
+}
+
+function applySmoothedTelemetryFrame() {
+  const sm = state.smoothMetrics;
+  if (!sm.initialized) return;
+
+  const cpuVal = sm.cpu.cur;
+  const ramVal = sm.ram.cur;
+  const diskVal = sm.disk.cur;
+  const gpu0Val = sm.gpu0.cur;
+  const gpu1Val = sm.gpu1.cur;
+  const netVal = sm.netNorm.cur;
+  const rxVal = sm.rxKBs.cur;
+  const txVal = sm.txKBs.cur;
+
+  updateRingMetric(dom.metricCpuVal, dom.ringCpu, cpuVal, `${Math.round(cpuVal)}%`);
+  renderSparkline(dom.sparkCpuArea, dom.sparkCpuLine, state.telemetryHistory.cpu, cpuVal);
+
+  updateRingMetric(dom.metricRamVal, dom.ringRam, ramVal, `${Math.round(ramVal)}%`);
+  renderSparkline(dom.sparkRamArea, dom.sparkRamLine, state.telemetryHistory.ram, ramVal);
+
+  updateRingMetric(dom.metricDiskVal, dom.ringDisk, diskVal, `${Math.round(diskVal)}%`);
+  renderSparkline(dom.sparkDiskArea, dom.sparkDiskLine, state.telemetryHistory.disk, diskVal);
+
+  dom.metricNetRx.textContent = formatNetRate(rxVal);
+  dom.metricNetTx.textContent = formatNetRate(txVal);
+  renderSparkline(dom.sparkNetArea, dom.sparkNetLine, state.telemetryHistory.net, netVal);
+
+  updateRingMetric(
+    dom.metricGpu0Val,
+    dom.ringGpu0,
+    gpu0Val,
+    sm.gpu0Available ? `${Math.round(gpu0Val)}%` : 'N/D'
+  );
+  renderSparkline(dom.sparkGpu0Area, dom.sparkGpu0Line, state.telemetryHistory.gpu0, gpu0Val);
+
+  if (sm.gpu1Present) {
+    updateRingMetric(
+      dom.metricGpu1Val,
+      dom.ringGpu1,
+      gpu1Val,
+      sm.gpu1Available ? `${Math.round(gpu1Val)}%` : 'N/D'
+    );
+    renderSparkline(dom.sparkGpu1Area, dom.sparkGpu1Line, state.telemetryHistory.gpu1, gpu1Val);
+  }
+
+  if (dom.ovCpuVal && dom.ovCpuBar) {
+    const primaryGpu = sm.gpu1Present && sm.gpu1Available ? gpu1Val : gpu0Val;
+    dom.ovCpuVal.textContent = `${Math.round(cpuVal)}%`;
+    dom.ovRamVal.textContent = `${Math.round(ramVal)}%`;
+    dom.ovGpuVal.textContent = `${Math.round(primaryGpu)}%`;
+    dom.ovNetVal.textContent = formatNetRate(rxVal + txVal);
+    dom.ovCpuBar.style.width = `${Math.min(100, Math.max(0, cpuVal)).toFixed(1)}%`;
+    dom.ovRamBar.style.width = `${Math.min(100, Math.max(0, ramVal)).toFixed(1)}%`;
+    dom.ovGpuBar.style.width = `${Math.min(100, Math.max(0, primaryGpu)).toFixed(1)}%`;
+  }
+}
+
+function stepSmoothMetrics(dtMs) {
+  const sm = state.smoothMetrics;
+  if (!sm.initialized) return;
+  const alpha = 1 - Math.exp(-dtMs / 320);
+  const keys = ['cpu', 'ram', 'disk', 'gpu0', 'gpu1', 'netNorm', 'rxKBs', 'txKBs'];
+  for (const key of keys) {
+    const pair = sm[key];
+    const diff = pair.target - pair.cur;
+    pair.cur = Math.abs(diff) < 0.05 ? pair.target : pair.cur + diff * alpha;
+  }
+  applySmoothedTelemetryFrame();
+}
+
+function startSmoothAnimLoop() {
+  const sm = state.smoothMetrics;
+  if (sm.animRafId || document.hidden || !state.pcConnected) return;
+  sm.lastFrameMs = performance.now();
+
+  const frame = (now) => {
+    sm.animRafId = null;
+    if (!state.pcConnected || document.hidden) return;
+    const dt = Math.min(100, Math.max(8, now - sm.lastFrameMs));
+    sm.lastFrameMs = now;
+
+    if (state.playbackClock.active && state.playbackClock.durationSec > 0 && !state.playbackClock.isSeeking) {
+      updatePlaybackProgressUi(getLiveMediaPositionSec(), state.playbackClock.durationSec);
+    }
+
+    if (sm.initialized) {
+      stepSmoothMetrics(dt);
+    }
+
+    sm.animRafId = requestAnimationFrame(frame);
+  };
+
+  sm.animRafId = requestAnimationFrame(frame);
+}
+
+function stopSmoothAnimLoop() {
+  if (state.smoothMetrics.animRafId) {
+    cancelAnimationFrame(state.smoothMetrics.animRafId);
+    state.smoothMetrics.animRafId = null;
+  }
 }
 
 function updatePcUi(status) {
@@ -1168,8 +1572,11 @@ function updatePcUi(status) {
 
   if (!status || !status.enabled) {
     state.pcConnected = false;
+    state.smoothMetrics.initialized = false;
+    stopSmoothAnimLoop();
     stopProcessesSlidePolling();
     dom.pcPill.classList.add('hidden');
+    if (dom.openMixerBtn) dom.openMixerBtn.classList.add('hidden');
 
     dom.pcCardBadge.classList.add('badge-finished');
     dom.pcCardBadge.textContent = 'Desactivado';
@@ -1200,7 +1607,10 @@ function updatePcUi(status) {
 
   if (!status.connected || !status.data) {
     state.pcConnected = false;
+    state.smoothMetrics.initialized = false;
+    stopSmoothAnimLoop();
     stopProcessesSlidePolling();
+    if (dom.openMixerBtn) dom.openMixerBtn.classList.add('hidden');
 
     dom.pcPill.classList.add('is-offline');
     dom.pcText.textContent = 'PC Apagado';
@@ -1227,6 +1637,7 @@ function updatePcUi(status) {
 
   const wasOffline = !state.pcConnected;
   state.pcConnected = true;
+  if (dom.openMixerBtn) dom.openMixerBtn.classList.remove('hidden');
 
   const d = status.data;
   const cpuPct = Math.round(Number(d.cpu) || 0);
@@ -1264,56 +1675,60 @@ function updatePcUi(status) {
   dom.pcOfflineView.classList.add('hidden');
   dom.pcOnlineView.classList.remove('hidden');
 
-  // 1. CPU
+  // Textos descriptivos de cada tarjeta del monitor
   pushHistory('cpu', cpuPct);
-  updateRingMetric(dom.metricCpuVal, dom.ringCpu, cpuPct, `${cpuPct}%`);
   dom.metricCpuSub.textContent = `${d.cpuCores || '-'} núcleos · ${d.cpuModel || 'CPU'}`;
-  renderSparkline(dom.sparkCpuArea, dom.sparkCpuLine, state.telemetryHistory.cpu);
 
-  // 2. RAM
   pushHistory('ram', ramPct);
-  updateRingMetric(dom.metricRamVal, dom.ringRam, ramPct, `${ramPct}%`);
   dom.metricRamSub.textContent = `${d.ram?.usedGB ?? 0} / ${d.ram?.totalGB ?? 0} GB`;
-  renderSparkline(dom.sparkRamArea, dom.sparkRamLine, state.telemetryHistory.ram);
 
-  // 3. Disco
   pushHistory('disk', diskPct);
-  updateRingMetric(dom.metricDiskVal, dom.ringDisk, diskPct, `${diskPct}%`);
   dom.metricDiskSub.textContent = `L ${d.disk?.readMBs ?? 0} · E ${d.disk?.writeMBs ?? 0} MB/s`;
   const drives = Array.isArray(d.disk?.drives) ? d.disk.drives : [];
   dom.metricDiskSpace.textContent =
     drives.length > 0
       ? drives.map((drv) => `${drv.id} ${drv.freeGB}/${drv.totalGB} GB libres`).join(' · ')
       : 'Almacenamiento';
-  renderSparkline(dom.sparkDiskArea, dom.sparkDiskLine, state.telemetryHistory.disk);
 
-  // 4. Wi-Fi / Red
   pushHistory('net', netNorm);
   const wifiLabel = d.network?.ssid
     ? `${d.network.ssid}${d.network.signalPercent !== null && d.network.signalPercent !== undefined ? ` (${d.network.signalPercent}%)` : ''}`
     : d.network?.adapter || 'Red local';
   dom.metricNetSub.textContent = wifiLabel;
-  dom.metricNetRx.textContent = formatNetRate(rxKBs);
-  dom.metricNetTx.textContent = formatNetRate(txKBs);
-  renderSparkline(dom.sparkNetArea, dom.sparkNetLine, state.telemetryHistory.net);
 
-  // 5. GPU 0
   pushHistory('gpu0', gpu0Pct);
   dom.labelGpu0.textContent = gpusList.length > 1 ? 'GPU 0' : 'GPU';
-  updateRingMetric(dom.metricGpu0Val, dom.ringGpu0, gpu0Pct, gpu0.available ? `${gpu0Pct}%` : 'N/D');
   dom.metricGpu0Sub.textContent = formatGpuSubtext(gpu0);
-  renderSparkline(dom.sparkGpu0Area, dom.sparkGpu0Line, state.telemetryHistory.gpu0);
 
-  // 6. GPU 1 (si existe segunda GPU)
   if (gpu1) {
     dom.cardGpu1.classList.remove('hidden');
     pushHistory('gpu1', gpu1Pct);
     dom.labelGpu1.textContent = 'GPU 1';
-    updateRingMetric(dom.metricGpu1Val, dom.ringGpu1, gpu1Pct, gpu1.available ? `${gpu1Pct}%` : 'N/D');
     dom.metricGpu1Sub.textContent = formatGpuSubtext(gpu1);
-    renderSparkline(dom.sparkGpu1Area, dom.sparkGpu1Line, state.telemetryHistory.gpu1);
   } else {
     dom.cardGpu1.classList.add('hidden');
+  }
+
+  // Actualizar objetivos del interpolador 60fps
+  const sm = state.smoothMetrics;
+  sm.gpu0Available = Boolean(gpu0.available);
+  sm.gpu1Present = Boolean(gpu1);
+  sm.gpu1Available = Boolean(gpu1?.available);
+  const setTarget = (key, val) => {
+    if (!sm.initialized) sm[key].cur = val;
+    sm[key].target = val;
+  };
+  setTarget('cpu', cpuPct);
+  setTarget('ram', ramPct);
+  setTarget('disk', diskPct);
+  setTarget('gpu0', gpu0Pct);
+  setTarget('gpu1', gpu1Pct);
+  setTarget('netNorm', netNorm);
+  setTarget('rxKBs', rxKBs);
+  setTarget('txKBs', txKBs);
+  if (!sm.initialized) {
+    sm.initialized = true;
+    applySmoothedTelemetryFrame();
   }
 
   // Top procesos strip
@@ -1341,16 +1756,18 @@ function updatePcUi(status) {
   dom.musicOnlineView.classList.remove('hidden');
   renderMediaState(d.media);
 
-  // Resumen compacto de rendimiento
+  // Resumen compacto de rendimiento (valores iniciales/hostname; barras y cifras siguen en 60fps)
   const primaryGpuPct = gpu1?.available ? gpu1Pct : gpu0Pct;
   renderOverviewPerformance({
     online: true,
     hostname: d.hostname || 'PC activo',
-    cpuPct,
-    ramPct,
+    cpuPct: sm.cpu.cur,
+    ramPct: sm.ram.cur,
     gpuPct: primaryGpuPct,
-    netTotalKBs: rxKBs + txKBs
+    netTotalKBs: sm.rxKBs.cur + sm.txKBs.cur
   });
+
+  startSmoothAnimLoop();
 
   // Lanzador de Apps & Procesos
   dom.procOfflineView.classList.add('hidden');
@@ -1546,6 +1963,13 @@ function initPcEvents() {
     });
   });
 
+  ['touchstart', 'touchend', 'pointerdown'].forEach((evt) => {
+    dom.mediaVolSlider.addEventListener(evt, (e) => e.stopPropagation(), { passive: true });
+    if (dom.mediaSeekSlider) {
+      dom.mediaSeekSlider.addEventListener(evt, (e) => e.stopPropagation(), { passive: true });
+    }
+  });
+
   dom.mediaVolSlider.addEventListener('input', () => {
     dom.mediaVolLabel.textContent = `Volumen de la app · ${dom.mediaVolSlider.value}%`;
   });
@@ -1565,6 +1989,54 @@ function initPcEvents() {
       dom.mediaVolSlider.disabled = false;
     }
   });
+
+  if (dom.mediaSeekSlider) {
+    dom.mediaSeekSlider.addEventListener('input', () => {
+      state.playbackClock.isSeeking = true;
+      const targetSec = Number(dom.mediaSeekSlider.value) || 0;
+      const dur = state.playbackClock.durationSec || 1;
+      const pct = Math.min(100, Math.max(0, (targetSec / dur) * 100));
+      dom.mediaProgressFill.style.width = `${pct.toFixed(2)}%`;
+      if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = `${pct.toFixed(2)}%`;
+      dom.mediaTimeCur.textContent = formatTrackTime(Math.floor(targetSec));
+    });
+
+    const commitSeek = () => {
+      if (!state.playbackClock.isSeeking && document.activeElement !== dom.mediaSeekSlider) return;
+      state.playbackClock.isSeeking = false;
+      const targetSec = Number(dom.mediaSeekSlider.value) || 0;
+      seekCurrentTrack(targetSec);
+    };
+
+    dom.mediaSeekSlider.addEventListener('change', commitSeek);
+  }
+
+  if (dom.lyricsToggleBtn) {
+    dom.lyricsToggleBtn.addEventListener('click', () => {
+      if (state.lyrics.open) {
+        closeLyricsPanel();
+      } else {
+        openLyricsPanel();
+      }
+    });
+  }
+
+  if (dom.lyricsCloseBtn) {
+    dom.lyricsCloseBtn.addEventListener('click', closeLyricsPanel);
+  }
+
+  if (dom.lyricsBody) {
+    dom.lyricsBody.addEventListener('click', (e) => {
+      const lineBtn = e.target.closest('[data-lyric-sec]');
+      if (!lineBtn) return;
+      const targetSec = Number(lineBtn.dataset.lyricSec);
+      if (Number.isFinite(targetSec)) {
+        seekCurrentTrack(targetSec);
+      }
+    });
+  }
+
+  initMixerEvents();
 
   dom.procRefreshBtn.addEventListener('click', loadProcessesList);
   dom.procSearchInput.addEventListener('input', renderProcessesTable);
@@ -2228,6 +2700,198 @@ function initAppsEvents() {
   });
 }
 
+function renderAudioMixer() {
+  const m = state.mixer.masterData || { volume: 100, muted: false };
+  const masterPct = Number.isFinite(Number(m.volume)) ? Number(m.volume) : 100;
+  dom.mixerMasterVal.textContent = m.muted ? 'Silenciado' : `${masterPct}%`;
+  dom.mixerMasterMute.classList.toggle('is-muted', Boolean(m.muted));
+  if (document.activeElement !== dom.mixerMasterSlider) {
+    dom.mixerMasterSlider.value = m.muted ? '0' : String(masterPct);
+  }
+
+  const sessions = Array.isArray(state.mixer.sessions) ? state.mixer.sessions : [];
+  if (sessions.length === 0) {
+    dom.mixerAppsList.innerHTML = '<p class="placeholder-text">No hay programas reproduciendo audio ahora.</p>';
+    return;
+  }
+
+  dom.mixerAppsList.innerHTML = sessions
+    .map((s) => {
+      const pct = Number.isFinite(Number(s.volume)) ? Number(s.volume) : 100;
+      const labelText = s.muted ? 'Silenciado' : `${pct}%`;
+      const sliderVal = s.muted ? 0 : pct;
+      return `
+        <div class="mixer-app-row" data-mixer-app="${escapeHtml(s.id)}">
+          <div class="mixer-row-head">
+            <span class="mixer-row-name">${escapeHtml(s.name)}</span>
+            <span class="mixer-row-val" data-mixer-val>${escapeHtml(labelText)}</span>
+          </div>
+          <div class="mixer-row-controls">
+            <button type="button" class="vol-btn ${s.muted ? 'is-muted' : ''}" data-mixer-mute="${escapeHtml(s.id)}" aria-label="Silenciar ${escapeHtml(s.name)}" title="Silenciar ${escapeHtml(s.name)}">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            </button>
+            <input type="range" class="vol-slider mixer-slider" data-mixer-slider="${escapeHtml(s.id)}" min="0" max="100" value="${escapeHtml(String(sliderVal))}" aria-label="Volumen de ${escapeHtml(s.name)}">
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function loadAudioMixer({ showErrorToast = false } = {}) {
+  if (!state.settings.PHONEBOX_ENABLED || !state.pcConnected) return;
+  try {
+    const res = await fetchAudioMixer(state.settings);
+    if (res?.ok) {
+      state.mixer.masterData = res.master || { volume: 100, muted: false };
+      state.mixer.sessions = Array.isArray(res.sessions) ? res.sessions : [];
+      renderAudioMixer();
+    }
+  } catch (err) {
+    if (showErrorToast) {
+      showToast(err.message || 'No se pudo cargar el mezclador.', 'error');
+    }
+  }
+}
+
+function stopMixerPolling() {
+  if (state.mixer.pollTimerId) {
+    clearInterval(state.mixer.pollTimerId);
+    state.mixer.pollTimerId = null;
+  }
+}
+
+function openMixerModal() {
+  if (!state.settings.PHONEBOX_ENABLED || !state.pcConnected) {
+    showToast('Conecta App Dock PC para usar el mezclador.', 'error');
+    return;
+  }
+  loadAudioMixer({ showErrorToast: true });
+  if (typeof dom.mixerDialog.showModal === 'function') {
+    dom.mixerDialog.showModal();
+  } else {
+    dom.mixerDialog.setAttribute('open', '');
+  }
+  stopMixerPolling();
+  state.mixer.pollTimerId = setInterval(() => {
+    if (dom.mixerDialog.open && state.pcConnected) {
+      loadAudioMixer();
+    } else {
+      stopMixerPolling();
+    }
+  }, 3000);
+}
+
+function closeMixerModal() {
+  stopMixerPolling();
+  if (typeof dom.mixerDialog.close === 'function' && dom.mixerDialog.open) {
+    dom.mixerDialog.close();
+  } else {
+    dom.mixerDialog.removeAttribute('open');
+  }
+}
+
+function initMixerEvents() {
+  if (!dom.mixerDialog) return;
+
+  if (dom.openMixerBtn) dom.openMixerBtn.addEventListener('click', openMixerModal);
+  if (dom.musicMixerBtn) dom.musicMixerBtn.addEventListener('click', openMixerModal);
+  if (dom.closeMixerBtn) dom.closeMixerBtn.addEventListener('click', closeMixerModal);
+  if (dom.mixerRefreshBtn) {
+    dom.mixerRefreshBtn.addEventListener('click', () => loadAudioMixer({ showErrorToast: true }));
+  }
+
+  dom.mixerDialog.addEventListener('click', (e) => {
+    if (e.target === dom.mixerDialog) closeMixerModal();
+  });
+  dom.mixerDialog.addEventListener('close', stopMixerPolling);
+
+  const sendMasterChange = async (mode, volume) => {
+    try {
+      const res = await setMasterVolume(state.settings, { mode, volume });
+      if (res?.master) {
+        state.mixer.masterData = res.master;
+        renderAudioMixer();
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo cambiar el volumen general.', 'error');
+    }
+  };
+
+  dom.mixerMasterMute.addEventListener('click', () => {
+    sendMasterChange('mute_toggle', 0);
+  });
+
+  dom.mixerMasterSlider.addEventListener('input', () => {
+    const val = Number(dom.mixerMasterSlider.value);
+    dom.mixerMasterVal.textContent = `${val}%`;
+    dom.mixerMasterMute.classList.remove('is-muted');
+    const now = performance.now();
+    if (now - state.mixer.masterThrottleAt >= 90) {
+      state.mixer.masterThrottleAt = now;
+      setMasterVolume(state.settings, { mode: 'set', volume: val }).catch(() => {});
+    }
+  });
+
+  dom.mixerMasterSlider.addEventListener('change', () => {
+    sendMasterChange('set', Number(dom.mixerMasterSlider.value));
+  });
+
+  dom.mixerAppsList.addEventListener('click', async (e) => {
+    const muteBtn = e.target.closest('[data-mixer-mute]');
+    if (!muteBtn) return;
+    const appId = muteBtn.dataset.mixerMute;
+    if (!appId) return;
+    try {
+      const res = await setAppVolume(state.settings, { app: appId, mode: 'mute_toggle' });
+      const target = state.mixer.sessions.find((s) => s.id === appId);
+      if (target && res) {
+        target.volume = Number(res.volume);
+        target.muted = Boolean(res.muted);
+        renderAudioMixer();
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo silenciar la aplicación.', 'error');
+    }
+  });
+
+  dom.mixerAppsList.addEventListener('input', (e) => {
+    const slider = e.target.closest('[data-mixer-slider]');
+    if (!slider) return;
+    const appId = slider.dataset.mixerSlider;
+    const val = Number(slider.value);
+    const row = slider.closest('.mixer-app-row');
+    const valEl = row?.querySelector('[data-mixer-val]');
+    const muteBtn = row?.querySelector('[data-mixer-mute]');
+    if (valEl) valEl.textContent = `${val}%`;
+    if (muteBtn) muteBtn.classList.remove('is-muted');
+
+    const now = performance.now();
+    const prevAt = state.mixer.appThrottleMap.get(appId) || 0;
+    if (now - prevAt >= 90) {
+      state.mixer.appThrottleMap.set(appId, now);
+      setAppVolume(state.settings, { app: appId, mode: 'set', volume: val }).catch(() => {});
+    }
+  });
+
+  dom.mixerAppsList.addEventListener('change', async (e) => {
+    const slider = e.target.closest('[data-mixer-slider]');
+    if (!slider) return;
+    const appId = slider.dataset.mixerSlider;
+    const val = Number(slider.value);
+    try {
+      const res = await setAppVolume(state.settings, { app: appId, mode: 'set', volume: val });
+      const target = state.mixer.sessions.find((s) => s.id === appId);
+      if (target && res) {
+        target.volume = Number(res.volume);
+        target.muted = Boolean(res.muted);
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo ajustar el volumen.', 'error');
+    }
+  });
+}
+
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -2290,6 +2954,15 @@ function startAppServices() {
       }
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopSmoothAnimLoop();
+      } else if (state.pcConnected) {
+        startSmoothAnimLoop();
+        pcBridge.pollOnce(() => state.settings, updatePcUi);
+      }
+    });
+
     updateClockAndCountdown();
     setInterval(updateClockAndCountdown, 1000);
 
@@ -2344,6 +3017,8 @@ function initAuthGate() {
     localStorage.removeItem(UNLOCKED_HASH_LOCAL_KEY);
     sessionStorage.removeItem(UNLOCKED_HASH_SESSION_KEY);
     pcBridge.stop();
+    stopSmoothAnimLoop();
+    stopMixerPolling();
     stopProcessesSlidePolling();
     showLockOverlay();
   });

@@ -18,6 +18,28 @@ public class AppVolumeResult {
     public string error;
 }
 
+public class MasterVolumeResult {
+    public bool ok;
+    public int volume;
+    public bool muted;
+    public string error;
+}
+
+public class AudioSessionInfo {
+    public string id;
+    public string name;
+    public int volume;
+    public bool muted;
+}
+
+public class AudioMixerResult {
+    public bool ok;
+    public int masterVolume;
+    public bool masterMuted;
+    public List<AudioSessionInfo> sessions;
+    public string error;
+}
+
 public class DiskBatterySample {
     public int activePercent;
     public double readMBs;
@@ -179,6 +201,23 @@ public static class PhoneBoxNative {
         [PreserveSig] int GetMute(out bool pbMute);
     }
 
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolume {
+        int NotImpl0();
+        int NotImpl1();
+        int NotImpl2();
+        int NotImpl3();
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        int NotImpl5();
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+        int NotImpl7();
+        int NotImpl8();
+        int NotImpl9();
+        int NotImpl10();
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    }
+
     private static List<string> BuildAliases(string appHint) {
         var list = new List<string>();
         if (string.IsNullOrWhiteSpace(appHint)) return list;
@@ -335,6 +374,187 @@ public static class PhoneBoxNative {
     public static AppVolumeResult AdjustAppVolume(string appHint, string mode, float value) {
         return Operate(appHint, mode, value);
     }
+
+    private static string FormatFriendlyAppName(string procName) {
+        if (string.IsNullOrWhiteSpace(procName)) return "App";
+        string low = procName.Trim().ToLowerInvariant();
+        if (low == "spotify") return "Spotify";
+        if (low == "msedge") return "Edge";
+        if (low == "chrome") return "Chrome";
+        if (low == "discord" || low == "discordptb" || low == "discordcanary") return "Discord";
+        if (low == "firefox") return "Firefox";
+        if (low == "brave") return "Brave";
+        if (low == "opera") return "Opera";
+        if (low == "vlc") return "VLC";
+        if (low == "steam" || low == "steamwebhelper") return "Steam";
+        if (low == "music.ui") return "Reproductor";
+        if (low == "applemusic") return "Apple Music";
+        if (procName.Length == 1) return procName.ToUpperInvariant();
+        return char.ToUpperInvariant(procName[0]) + procName.Substring(1);
+    }
+
+    public static MasterVolumeResult OperateMaster(string mode, float value) {
+        var res = new MasterVolumeResult { ok = false, volume = 100, muted = false, error = "" };
+        IMMDeviceEnumerator enumerator = null;
+        IMMDevice speakers = null;
+        IAudioEndpointVolume endpoint = null;
+
+        try {
+            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            int hr = enumerator.GetDefaultAudioEndpoint(0, 1, out speakers);
+            if (hr != 0 || speakers == null) {
+                res.error = "No se encontró salida de audio predeterminada.";
+                return res;
+            }
+
+            Guid iid = typeof(IAudioEndpointVolume).GUID;
+            object o;
+            hr = speakers.Activate(ref iid, 0, IntPtr.Zero, out o);
+            if (hr != 0 || o == null) {
+                res.error = "No se pudo abrir el control de volumen general.";
+                return res;
+            }
+            endpoint = (IAudioEndpointVolume)o;
+
+            float curLevel = 1.0f;
+            bool curMuted = false;
+            endpoint.GetMasterVolumeLevelScalar(out curLevel);
+            endpoint.GetMute(out curMuted);
+
+            Guid ctx = Guid.Empty;
+            if (mode == "delta") {
+                float next = Math.Max(0.0f, Math.Min(1.0f, curLevel + value));
+                endpoint.SetMasterVolumeLevelScalar(next, ref ctx);
+                if (next > 0.0f && curMuted) {
+                    endpoint.SetMute(false, ref ctx);
+                    curMuted = false;
+                }
+                curLevel = next;
+            } else if (mode == "set") {
+                float next = Math.Max(0.0f, Math.Min(1.0f, value));
+                endpoint.SetMasterVolumeLevelScalar(next, ref ctx);
+                if (next > 0.0f && curMuted) {
+                    endpoint.SetMute(false, ref ctx);
+                    curMuted = false;
+                }
+                curLevel = next;
+            } else if (mode == "mute_toggle") {
+                bool nextMute = !curMuted;
+                endpoint.SetMute(nextMute, ref ctx);
+                curMuted = nextMute;
+            }
+
+            res.ok = true;
+            res.volume = (int)Math.Round(curLevel * 100.0f);
+            res.muted = curMuted;
+            return res;
+        } catch (Exception ex) {
+            res.error = ex.Message;
+            return res;
+        } finally {
+            if (endpoint != null) Marshal.ReleaseComObject(endpoint);
+            if (speakers != null) Marshal.ReleaseComObject(speakers);
+            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
+    }
+
+    public static AudioMixerResult GetAudioMixer() {
+        var res = new AudioMixerResult {
+            ok = false,
+            masterVolume = 100,
+            masterMuted = false,
+            sessions = new List<AudioSessionInfo>(),
+            error = ""
+        };
+        IMMDeviceEnumerator enumerator = null;
+        IMMDevice speakers = null;
+        IAudioEndpointVolume endpoint = null;
+        IAudioSessionManager2 mgr = null;
+        IAudioSessionEnumerator sessionEnum = null;
+
+        try {
+            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            int hr = enumerator.GetDefaultAudioEndpoint(0, 1, out speakers);
+            if (hr != 0 || speakers == null) {
+                res.error = "No se encontró salida de audio predeterminada.";
+                return res;
+            }
+
+            Guid iidEp = typeof(IAudioEndpointVolume).GUID;
+            object oEp;
+            hr = speakers.Activate(ref iidEp, 0, IntPtr.Zero, out oEp);
+            if (hr == 0 && oEp != null) {
+                endpoint = (IAudioEndpointVolume)oEp;
+                float masterLvl = 1.0f;
+                bool masterMut = false;
+                endpoint.GetMasterVolumeLevelScalar(out masterLvl);
+                endpoint.GetMute(out masterMut);
+                res.masterVolume = (int)Math.Round(masterLvl * 100.0f);
+                res.masterMuted = masterMut;
+            }
+
+            Guid iidMgr = typeof(IAudioSessionManager2).GUID;
+            object oMgr;
+            hr = speakers.Activate(ref iidMgr, 0, IntPtr.Zero, out oMgr);
+            if (hr == 0 && oMgr != null) {
+                mgr = (IAudioSessionManager2)oMgr;
+                mgr.GetSessionEnumerator(out sessionEnum);
+                int count = 0;
+                sessionEnum.GetCount(out count);
+
+                var byProc = new Dictionary<string, AudioSessionInfo>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < count; i++) {
+                    IAudioSessionControl ctl = null;
+                    try {
+                        sessionEnum.GetSession(i, out ctl);
+                        var ctl2 = ctl as IAudioSessionControl2;
+                        var vol = ctl as ISimpleAudioVolume;
+                        if (ctl2 == null || vol == null) continue;
+
+                        uint pid = 0;
+                        ctl2.GetProcessId(out pid);
+                        if (pid == 0) continue;
+
+                        string procName = "";
+                        try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
+                        if (string.IsNullOrWhiteSpace(procName)) continue;
+
+                        string key = procName.ToLowerInvariant();
+                        if (byProc.ContainsKey(key)) continue;
+
+                        float curLevel = 1.0f;
+                        bool curMuted = false;
+                        vol.GetMasterVolume(out curLevel);
+                        vol.GetMute(out curMuted);
+
+                        byProc[key] = new AudioSessionInfo {
+                            id = procName,
+                            name = FormatFriendlyAppName(procName),
+                            volume = (int)Math.Round(curLevel * 100.0f),
+                            muted = curMuted
+                        };
+                    } finally {
+                        if (ctl != null) Marshal.ReleaseComObject(ctl);
+                    }
+                }
+
+                res.sessions.AddRange(byProc.Values);
+                res.sessions.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+            }
+
+            res.ok = true;
+            return res;
+        } catch (Exception ex) {
+            res.error = ex.Message;
+            return res;
+        } finally {
+            if (sessionEnum != null) Marshal.ReleaseComObject(sessionEnum);
+            if (mgr != null) Marshal.ReleaseComObject(mgr);
+            if (endpoint != null) Marshal.ReleaseComObject(endpoint);
+            if (speakers != null) Marshal.ReleaseComObject(speakers);
+            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
+    }
 }
 "@
 
@@ -421,6 +641,66 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 volume = $volRes.volume
                 muted = $volRes.muted
                 error = $volRes.error
+            }
+            continue
+        }
+
+        if ($cmd -eq 'audio_mixer') {
+            $mix = [PhoneBoxNative]::GetAudioMixer()
+            $sessList = @()
+            foreach ($s in $mix.sessions) {
+                $sessList += @{
+                    id = $s.id
+                    name = $s.name
+                    volume = $s.volume
+                    muted = $s.muted
+                }
+            }
+            Write-JsonLine @{
+                id = $reqId
+                ok = $mix.ok
+                master = @{
+                    volume = $mix.masterVolume
+                    muted = $mix.masterMuted
+                }
+                sessions = $sessList
+                error = $mix.error
+            }
+            continue
+        }
+
+        if ($cmd -eq 'master_volume') {
+            $mode = [string]$req.mode
+            $val = [float]$req.value
+            $mRes = [PhoneBoxNative]::OperateMaster($mode, $val)
+            Write-JsonLine @{
+                id = $reqId
+                ok = $mRes.ok
+                volume = $mRes.volume
+                muted = $mRes.muted
+                error = $mRes.error
+            }
+            continue
+        }
+
+        if ($cmd -eq 'media_seek') {
+            $posSec = [math]::Max(0, [double]$req.positionSec)
+            $supported = $false
+            try {
+                $mgr = AwaitOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+                $session = $mgr.GetCurrentSession()
+                if ($null -ne $session) {
+                    $ticks = [long]([math]::Round($posSec * 10000000))
+                    $supported = [bool](AwaitOp ($session.TryChangePlaybackPositionAsync($ticks)) ([bool]))
+                }
+            } catch {
+                $supported = $false
+            }
+            Write-JsonLine @{
+                id = $reqId
+                ok = $true
+                supported = $supported
+                positionSec = $posSec
             }
             continue
         }

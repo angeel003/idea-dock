@@ -1180,9 +1180,163 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      if (action === 'seek') {
+        const positionSec = Number(body.positionSec);
+        if (!Number.isFinite(positionSec) || positionSec < 0) {
+          sendJson(res, 400, { error: 'Posición de reproducción no válida' });
+          return;
+        }
+        const seekRes = await helper.send({ cmd: 'media_seek', positionSec }, 3500);
+        const supported = Boolean(seekRes?.supported);
+        if (supported && cache.media?.active) {
+          cache.media = {
+            ...cache.media,
+            positionSec: Math.round(positionSec)
+          };
+          setTimeout(() => collectMedia(), 500);
+        }
+        sendJson(res, 200, { ok: true, action: 'seek', supported, positionSec, media: cache.media });
+        return;
+      }
+
       sendJson(res, 400, { error: `Acción multimedia no permitida: ${action}` });
     } catch (err) {
       sendJson(res, 400, { error: err.message || 'Error al ejecutar comando multimedia' });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/audio/mixer') {
+    try {
+      const mix = await helper.send({ cmd: 'audio_mixer' }, 3500);
+      if (!mix?.ok) {
+        sendJson(res, 500, { error: mix?.error || 'No se pudo leer el mezclador de audio.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        master: mix.master || { volume: 100, muted: false },
+        sessions: Array.isArray(mix.sessions) ? mix.sessions : []
+      });
+    } catch (err) {
+      sendJson(res, 500, { error: err.message || 'Error leyendo el mezclador de audio.' });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/audio/master') {
+    try {
+      const body = await readJsonBody(req);
+      const rawMode = typeof body.mode === 'string' ? body.mode.trim() : 'set';
+      let mode = rawMode;
+      let value = 0;
+
+      if (rawMode === 'set') {
+        const pct = Math.min(100, Math.max(0, Number(body.volume)));
+        if (!Number.isFinite(pct)) {
+          sendJson(res, 400, { error: 'Valor de volumen general no válido.' });
+          return;
+        }
+        value = pct / 100;
+      } else if (rawMode === 'delta') {
+        const deltaPct = Number(body.delta);
+        if (!Number.isFinite(deltaPct)) {
+          sendJson(res, 400, { error: 'Incremento de volumen no válido.' });
+          return;
+        }
+        value = deltaPct / 100;
+      } else if (rawMode === 'mute_toggle') {
+        mode = 'mute_toggle';
+        value = 0;
+      } else {
+        sendJson(res, 400, { error: 'Modo de volumen no permitido.' });
+        return;
+      }
+
+      const mRes = await helper.send({ cmd: 'master_volume', mode, value }, 3500);
+      if (!mRes?.ok) {
+        sendJson(res, 500, { error: mRes?.error || 'No se pudo ajustar el volumen general.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        master: {
+          volume: Number(mRes.volume),
+          muted: Boolean(mRes.muted)
+        }
+      });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message || 'Error al ajustar el volumen general.' });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/audio/app') {
+    try {
+      const body = await readJsonBody(req);
+      const appName = typeof body.app === 'string' ? body.app.trim() : '';
+      if (!appName) {
+        sendJson(res, 400, { error: 'Falta especificar la aplicación.' });
+        return;
+      }
+      const rawMode = typeof body.mode === 'string' ? body.mode.trim() : 'set';
+      let mode = rawMode;
+      let value = 0;
+
+      if (rawMode === 'set') {
+        const pct = Math.min(100, Math.max(0, Number(body.volume)));
+        if (!Number.isFinite(pct)) {
+          sendJson(res, 400, { error: 'Valor de volumen no válido.' });
+          return;
+        }
+        value = pct / 100;
+      } else if (rawMode === 'delta') {
+        const deltaPct = Number(body.delta);
+        if (!Number.isFinite(deltaPct)) {
+          sendJson(res, 400, { error: 'Incremento de volumen no válido.' });
+          return;
+        }
+        value = deltaPct / 100;
+      } else if (rawMode === 'mute_toggle') {
+        mode = 'mute_toggle';
+        value = 0;
+      } else {
+        sendJson(res, 400, { error: 'Modo de volumen no permitido.' });
+        return;
+      }
+
+      const volRes = await helper.send({ cmd: 'app_volume', app: appName, mode, value }, 3500);
+      if (!volRes?.ok || !volRes.found) {
+        sendJson(res, 404, {
+          error: volRes?.error || `No se encontró sesión de audio para ${appName}.`
+        });
+        return;
+      }
+
+      const currentMediaProc = (cache.media?.appProcessName || cache.media?.app || '').toLowerCase();
+      if (
+        cache.media?.active &&
+        currentMediaProc &&
+        (currentMediaProc === appName.toLowerCase() ||
+          currentMediaProc === String(volRes.processName || '').toLowerCase())
+      ) {
+        cache.media = {
+          ...cache.media,
+          appAudioFound: true,
+          appProcessName: volRes.processName || cache.media.appProcessName,
+          appVolume: Number(volRes.volume),
+          appMuted: Boolean(volRes.muted)
+        };
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        app: volRes.processName || appName,
+        volume: Number(volRes.volume),
+        muted: Boolean(volRes.muted)
+      });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message || 'Error al ajustar volumen de aplicación.' });
     }
     return;
   }

@@ -413,3 +413,17 @@ export async function playSpotifyContext(clientId, uri) {
 
   return false;
 }
+
+export async function seekSpotify(clientId, positionMs) {
+  const token = await getSpotifyToken(clientId);
+  if (!token) return false;
+  const targetMs = Math.max(0, Math.round(Number(positionMs) || 0));
+  const res = await fetch(
+    `https://api.spotify.com/v1/me/player/seek?position_ms=${targetMs}`,
+    {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` }
+    }
+  );
+  return res.ok || res.status === 204;
+}

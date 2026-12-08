@@ -188,7 +188,7 @@ export async function fetchMediaArtwork(config, timeoutMs = 3000) {
 }
 
 /**
- * Envía un comando multimedia al PC (play_pause, next, prev, vol_up, vol_down, mute, vol_set).
+ * Envía un comando multimedia al PC (play_pause, next, prev, vol_up, vol_down, mute, vol_set, seek).
  */
 export async function sendMediaControl(config, action, extraPayload = {}, timeoutMs = 2500) {
   const check = validatePhoneBoxConfig(config);
@@ -369,6 +369,97 @@ export async function configureDiscordRpc(config, creds, timeoutMs = 4000) {
     return await response.json().catch(() => null);
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Obtiene el estado completo del mezclador de audio de Windows (volumen general + sesiones por programa).
+ */
+export async function fetchAudioMixer(config, timeoutMs = 3500) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/audio/mixer`, {
+      method: 'GET',
+      headers: buildAuthHeaders(check.token),
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('Tiempo de espera agotado al leer el mezclador.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ajusta el volumen general del PC (mode: set | delta | mute_toggle).
+ */
+export async function setMasterVolume(config, { mode = 'set', volume = 50, delta = 0 } = {}, timeoutMs = 2500) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/audio/master`, {
+      method: 'POST',
+      headers: buildAuthHeaders(check.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ mode, volume, delta }),
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ajusta el volumen de un programa específico del PC (mode: set | delta | mute_toggle).
+ */
+export async function setAppVolume(config, { app, mode = 'set', volume = 50, delta = 0 } = {}, timeoutMs = 2500) {
+  const check = validatePhoneBoxConfig(config);
+  if (!check.enabled || !check.ok) {
+    throw new Error(check.error || 'App Dock PC no está activado.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${check.baseUrl}/audio/app`, {
+      method: 'POST',
+      headers: buildAuthHeaders(check.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ app, mode, volume, delta }),
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    return data;
   } finally {
     clearTimeout(timer);
   }

@@ -64,6 +64,20 @@
           <span id="pc-text">App Dock PC</span>
         </button>
 
+        <button id="open-mixer-btn" class="icon-btn hidden" type="button" aria-label="Mezclador de volumen" title="Volumen del PC y programas">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+        </button>
+
         <button id="lock-now-btn" class="icon-btn hidden" type="button" aria-label="Bloquear pantalla" title="Bloquear acceso">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -454,10 +468,16 @@
 
               <div class="music-info-col">
                 <div class="music-meta-top">
-                  <div id="media-eq" class="media-eq" aria-hidden="true">
-                    <span></span><span></span><span></span><span></span>
+                  <div class="music-meta-left">
+                    <div id="media-eq" class="media-eq" aria-hidden="true">
+                      <span></span><span></span><span></span><span></span>
+                    </div>
+                    <span id="media-status-badge" class="status-badge badge-finished">Sin reproducción</span>
                   </div>
-                  <span id="media-status-badge" class="status-badge badge-finished">Sin reproducción</span>
+                  <div class="music-quick-pills">
+                    <button id="lyrics-toggle-btn" class="ghost-btn btn-xs" type="button" aria-pressed="false">Letra</button>
+                    <button id="music-mixer-btn" class="ghost-btn btn-xs" type="button">Mezclador</button>
+                  </div>
                 </div>
 
                 <div class="music-titles">
@@ -467,8 +487,11 @@
                 </div>
 
                 <div id="media-progress-wrap" class="media-progress-wrap hidden">
-                  <div class="media-progress-bar">
-                    <div id="media-progress-fill" class="media-progress-fill" style="width: 0%"></div>
+                  <div class="media-progress-track">
+                    <div class="media-progress-bar">
+                      <div id="media-progress-fill" class="media-progress-fill" style="width: 0%"></div>
+                    </div>
+                    <input id="media-seek-slider" type="range" class="media-seek-slider" min="0" max="100" step="1" value="0" aria-label="Posición de la canción">
                   </div>
                   <div class="media-progress-times">
                     <span id="media-time-cur">0:00</span>
@@ -524,6 +547,20 @@
                 <button type="submit" class="primary-btn btn-xs">Guardar</button>
               </form>
               <div id="playlists-strip" class="playlists-strip" aria-label="Selector de playlists"></div>
+            </div>
+
+            <!-- Panel desplegable de letra sincronizada -->
+            <div id="lyrics-panel" class="lyrics-panel hidden" aria-label="Letra de la canción">
+              <div class="lyrics-panel-header">
+                <span id="lyrics-track-title" class="lyrics-track-title">Letra</span>
+                <button id="lyrics-close-btn" class="icon-btn" type="button" aria-label="Cerrar letra" title="Cerrar letra">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+              <div id="lyrics-body" class="lyrics-body"></div>
             </div>
           </div>
         </section>
@@ -801,6 +838,52 @@
         <button id="save-settings-btn" class="primary-btn" type="submit">Guardar y sincronizar</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Modal Mezclador de Volumen del PC -->
+  <dialog id="mixer-dialog" class="settings-dialog mixer-dialog" aria-labelledby="mixer-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="mixer-title" class="modal-title">Mezclador de Volumen</h2>
+        <p class="modal-subtitle">Volumen general de Windows y de cada programa abierto.</p>
+      </div>
+      <div class="mixer-header-actions">
+        <button id="mixer-refresh-btn" class="icon-btn" type="button" aria-label="Actualizar mezclador" title="Actualizar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+        <button id="close-mixer-btn" class="icon-btn" type="button" aria-label="Cerrar mezclador">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="modal-body mixer-body">
+      <div class="mixer-master-card">
+        <div class="mixer-row-head">
+          <span class="mixer-row-name">Volumen general (PC)</span>
+          <span id="mixer-master-val" class="mixer-row-val">--%</span>
+        </div>
+        <div class="mixer-row-controls">
+          <button id="mixer-master-mute" type="button" class="vol-btn" aria-label="Silenciar volumen general" title="Silenciar volumen general">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          </button>
+          <input id="mixer-master-slider" type="range" class="vol-slider mixer-slider" min="0" max="100" value="100" aria-label="Volumen general del PC">
+        </div>
+      </div>
+
+      <div class="mixer-apps-section">
+        <span class="media-section-title">Programas activos</span>
+        <div id="mixer-apps-list" class="mixer-apps-list">
+          <p class="placeholder-text">Cargando sesiones de audio...</p>
+        </div>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
