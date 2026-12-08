@@ -3,7 +3,7 @@ Set shell = CreateObject("WScript.Shell")
 
 scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
 rootDir = fso.GetParentFolderName(scriptDir)
-agentJs = fso.BuildPath(scriptDir, "phonebox-agent.js")
+trayPs1 = fso.BuildPath(scriptDir, "tray-app.ps1")
 
 shell.CurrentDirectory = rootDir
-shell.Run "node.exe --max-old-space-size=48 """ & agentJs & """", 0, False
+shell.Run "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -STA -ExecutionPolicy Bypass -File """ & trayPs1 & """", 0, False

@@ -13,17 +13,17 @@ echo ============================================================
 echo   App Dock PC - Inicio automatico silencioso (Windows)
 echo ============================================================
 if exist "%STARTUP_LNK%" (
-  echo   Estado actual: ACTIVADO ^(arranca oculto al iniciar Windows^)
+  echo   Estado actual: ACTIVADO ^(icono en la bandeja al iniciar Windows^)
 ) else (
   echo   Estado actual: DESACTIVADO
 )
 echo.
 echo   Modo reposo activo: ~35 MB RAM y 0%% CPU hasta que abras
-echo   Idea Dock desde tu movil.
+echo   Idea Dock desde tu movil. Sin ventana negra ^(icono junto al reloj^).
 echo ============================================================
-echo   1. Activar inicio automatico silencioso con Windows
+echo   1. Activar inicio automatico en bandeja con Windows
 echo   2. Desactivar inicio automatico
-echo   3. Arrancar ahora en segundo plano ^(sin ventana negra^)
+echo   3. Arrancar ahora en la bandeja del sistema ^(sin ventana negra^)
 echo   0. Salir
 echo.
 set /p "OPT=Elige una opcion [1/2/3/0]: "
