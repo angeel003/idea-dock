@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#08090C">
   <meta name="description" content="Idea Dock: pantalla secundaria del PC con monitor CPU/RAM/GPU, música con carátula, procesos, agenda unificada y asistente de voz con IA.">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Idea Dock">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Idea Dock · Pantalla Secundaria</title>
   <link rel="manifest" href="./manifest.json">
@@ -59,7 +61,7 @@
 
         <button id="pc-pill" class="status-pill pc-pill hidden" type="button" title="Ir al Monitor del PC">
           <span class="pill-dot"></span>
-          <span id="pc-text">PhoneBox</span>
+          <span id="pc-text">App Dock PC</span>
         </button>
 
         <button id="lock-now-btn" class="icon-btn hidden" type="button" aria-label="Bloquear pantalla" title="Bloquear acceso">
@@ -93,8 +95,115 @@
       <button id="deck-next-btn" class="deck-edge-btn deck-next-btn" type="button" aria-label="Pantalla siguiente">›</button>
 
       <main id="deck-viewport" class="deck-viewport" aria-label="Pantallas deslizables">
-        <!-- SLIDE 0: MONITOR PC -->
-        <section id="slide-monitor" class="deck-slide" data-slide="0" aria-labelledby="pc-heading">
+        <!-- SLIDE 0: RESUMEN STANDBY -->
+        <section id="slide-overview" class="deck-slide overview-slide" data-slide="0" aria-label="Resumen">
+          <div class="overview-grid">
+            <article class="bento-card ov-clock-card">
+              <div class="ov-clock-top">
+                <span class="brand-tag">Resumen</span>
+                <span id="ov-next-countdown" class="status-badge badge-finished">Calculando agenda...</span>
+              </div>
+              <div class="ov-clock-main">
+                <div class="ov-clock-digits" aria-label="Hora actual">
+                  <span id="ov-clock-hm" class="ov-clock-hm">--:--</span><span id="ov-clock-sec" class="ov-clock-sec">:--</span>
+                </div>
+                <div id="ov-date" class="ov-date">Cargando fecha...</div>
+              </div>
+            </article>
+
+            <article class="bento-card ov-agenda-card">
+              <div class="ov-card-header">
+                <div class="card-title-wrap">
+                  <h2 class="card-title">Hoy</h2>
+                  <span id="ov-agenda-count" class="status-badge badge-upcoming">0 eventos</span>
+                </div>
+                <button id="ov-goto-agenda" class="ghost-btn btn-xs" type="button">Ver todo</button>
+              </div>
+              <div id="ov-agenda-list" class="ov-agenda-list" aria-live="polite">
+                <p class="placeholder-text">Sin eventos cargados para hoy.</p>
+              </div>
+            </article>
+
+            <article class="bento-card ov-music-card">
+              <div class="ov-card-header">
+                <div class="card-title-wrap">
+                  <h2 class="card-title">Música</h2>
+                  <span id="ov-music-status" class="status-badge badge-finished">Sin reproducción</span>
+                </div>
+                <div class="ov-transport" role="group" aria-label="Controles rápidos de música">
+                  <button id="ov-media-prev" type="button" class="ov-ctrl-btn" data-media-action="prev" title="Anterior" aria-label="Pista anterior">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button id="ov-media-play" type="button" class="ov-ctrl-btn ov-ctrl-main" data-media-action="play_pause" title="Reproducir" aria-label="Reproducir o pausar">
+                    <svg id="ov-play-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="ov-pause-icon" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                  </button>
+                  <button id="ov-media-next" type="button" class="ov-ctrl-btn" data-media-action="next" title="Siguiente" aria-label="Siguiente pista">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
+                </div>
+              </div>
+              <button id="ov-goto-music" type="button" class="ov-music-body" title="Abrir reproductor completo">
+                <div class="ov-cover-frame">
+                  <img id="ov-music-cover" class="ov-cover-img hidden" alt="Carátula actual">
+                  <div id="ov-music-cover-fallback" class="ov-cover-fallback" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  </div>
+                </div>
+                <div class="ov-music-meta">
+                  <div id="ov-music-title" class="ov-music-title">Sin pista activa</div>
+                  <div id="ov-music-artist" class="ov-music-artist">Control global de Windows</div>
+                  <div class="ov-music-progress">
+                    <div id="ov-music-progress-fill" class="ov-music-progress-fill" style="width: 0%"></div>
+                  </div>
+                </div>
+              </button>
+            </article>
+
+            <article class="bento-card ov-perf-card">
+              <div class="ov-card-header">
+                <div class="card-title-wrap">
+                  <h2 class="card-title">Rendimiento PC</h2>
+                  <span id="ov-pc-badge" class="status-badge badge-finished">PC offline</span>
+                </div>
+                <button id="ov-goto-monitor" class="ghost-btn btn-xs" type="button">Monitor</button>
+              </div>
+              <div id="ov-perf-metrics" class="ov-perf-grid">
+                <div class="ov-stat">
+                  <div class="ov-stat-row">
+                    <span class="ov-stat-label">CPU</span>
+                    <span id="ov-cpu-val" class="ov-stat-val">--%</span>
+                  </div>
+                  <div class="ov-stat-bar"><div id="ov-cpu-bar" class="ov-stat-fill is-cpu" style="width: 0%"></div></div>
+                </div>
+                <div class="ov-stat">
+                  <div class="ov-stat-row">
+                    <span class="ov-stat-label">RAM</span>
+                    <span id="ov-ram-val" class="ov-stat-val">--%</span>
+                  </div>
+                  <div class="ov-stat-bar"><div id="ov-ram-bar" class="ov-stat-fill is-ram" style="width: 0%"></div></div>
+                </div>
+                <div class="ov-stat">
+                  <div class="ov-stat-row">
+                    <span class="ov-stat-label">GPU</span>
+                    <span id="ov-gpu-val" class="ov-stat-val">--%</span>
+                  </div>
+                  <div class="ov-stat-bar"><div id="ov-gpu-bar" class="ov-stat-fill is-gpu" style="width: 0%"></div></div>
+                </div>
+                <div class="ov-stat">
+                  <div class="ov-stat-row">
+                    <span class="ov-stat-label">Red</span>
+                    <span id="ov-net-val" class="ov-stat-val">--</span>
+                  </div>
+                  <div class="ov-stat-sub">Tráfico total</div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- SLIDE 1: MONITOR PC -->
+        <section id="slide-monitor" class="deck-slide" data-slide="1" aria-labelledby="pc-heading">
           <div id="pc-card" class="bento-card slide-card monitor-slide-card">
             <div class="card-header">
               <div class="card-title-wrap">
@@ -113,7 +222,7 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
               </div>
               <h3>Conecta tu PC como pantalla secundaria</h3>
-              <p class="placeholder-text">Desactivado por defecto (0 peticiones de red). Ejecuta <code>iniciar-phonebox-pc.bat</code> en tu Windows y pulsa el botón para ver gráficos de CPU, RAM, GPU, música y procesos en tiempo real.</p>
+              <p class="placeholder-text">Desactivado por defecto (0 peticiones de red). Ejecuta <code>Iniciar Idea Dock.bat</code> (o <code>iniciar-todo-remoto.bat</code>) en tu Windows y pulsa el botón para ver CPU, RAM, GPU, música y procesos en tiempo real.</p>
               <div class="pc-offline-actions">
                 <button id="pc-quick-enable-btn" class="primary-btn" type="button">Activar Monitor PC (localhost:8765)</button>
                 <button id="pc-open-settings-btn" class="secondary-btn" type="button">Configurar IP del móvil</button>
@@ -125,7 +234,7 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
               </div>
               <h3>PC apagado o sin conexión</h3>
-              <p class="placeholder-text">No hay respuesta del agente PhoneBox. Comprueba que <code>iniciar-phonebox-pc.bat</code> esté abierto y que tu móvil esté en la misma red o Tailscale.</p>
+              <p class="placeholder-text">No hay respuesta del agente App Dock PC. Comprueba que <code>Iniciar Idea Dock.bat</code> esté abierto en tu PC y que tu móvil esté en la misma red o Tailscale.</p>
               <button id="pc-retry-btn" class="primary-btn" type="button">Reintentar conexión</button>
             </div>
 
@@ -309,8 +418,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 1: MÚSICA / NOW PLAYING -->
-        <section id="slide-music" class="deck-slide" data-slide="1" aria-labelledby="music-heading">
+        <!-- SLIDE 2: MÚSICA / NOW PLAYING -->
+        <section id="slide-music" class="deck-slide" data-slide="2" aria-labelledby="music-heading">
           <div class="bento-card slide-card music-slide-card">
             <div id="media-ambient-bg" class="media-ambient-bg"></div>
 
@@ -319,7 +428,7 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
               </div>
               <h2 id="music-heading" class="card-title">Control de Música del PC</h2>
-              <p id="music-offline-msg" class="placeholder-text">Conecta PhoneBox para ver la carátula de Spotify/YouTube/Windows, el progreso de la pista y controlar reproducción y volumen desde aquí.</p>
+              <p id="music-offline-msg" class="placeholder-text">Conecta App Dock PC para ver la carátula de Spotify/YouTube/Windows, el progreso de la pista y controlar reproducción y volumen desde aquí.</p>
               <div class="pc-offline-actions">
                 <button id="music-quick-enable-btn" class="primary-btn" type="button">Activar Monitor PC</button>
                 <button id="music-open-settings-btn" class="secondary-btn" type="button">Configurar IP</button>
@@ -419,8 +528,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 2: DISCORD VOZ -->
-        <section id="slide-discord" class="deck-slide" data-slide="2" aria-labelledby="discord-heading">
+        <!-- SLIDE 3: DISCORD VOZ -->
+        <section id="slide-discord" class="deck-slide" data-slide="3" aria-labelledby="discord-heading">
           <div class="bento-card slide-card discord-slide-card">
             <div class="card-header">
               <div class="card-title-wrap">
@@ -479,8 +588,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 3: PROCESOS DEL PC -->
-        <section id="slide-processes" class="deck-slide" data-slide="3" aria-labelledby="processes-heading">
+        <!-- SLIDE 4: PROCESOS DEL PC -->
+        <section id="slide-processes" class="deck-slide" data-slide="4" aria-labelledby="processes-heading">
           <div class="bento-card slide-card processes-slide-card">
             <div class="card-header">
               <div class="card-title-wrap">
@@ -538,8 +647,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 4: AGENDA UNIFICADA -->
-        <section id="slide-agenda" class="deck-slide" data-slide="4" aria-labelledby="agenda-heading">
+        <!-- SLIDE 5: AGENDA UNIFICADA -->
+        <section id="slide-agenda" class="deck-slide" data-slide="5" aria-labelledby="agenda-heading">
           <div class="bento-card slide-card agenda-card">
             <div class="card-header agenda-header">
               <div class="card-title-wrap">
@@ -579,8 +688,8 @@
           </div>
         </section>
 
-        <!-- SLIDE 5: ASISTENTE IA Y NOTAS -->
-        <section id="slide-ai" class="deck-slide" data-slide="5" aria-label="Asistente IA y Notas">
+        <!-- SLIDE 6: ASISTENTE IA Y NOTAS -->
+        <section id="slide-ai" class="deck-slide" data-slide="6" aria-label="Asistente IA y Notas">
           <div class="ai-slide-grid">
             <div class="ai-slide-left">
               <section class="bento-card summary-card" aria-labelledby="summary-heading">
@@ -650,28 +759,32 @@
     <!-- Barra inferior de navegación tipo dock -->
     <nav class="deck-dock" aria-label="Navegación entre pantallas">
       <button type="button" class="dock-tab is-active" data-slide-target="0">
+        <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span class="dock-label">Resumen</span>
+      </button>
+      <button type="button" class="dock-tab" data-slide-target="1">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span class="dock-label">Monitor</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="1">
+      <button type="button" class="dock-tab" data-slide-target="2">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         <span class="dock-label">Música</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="2">
+      <button type="button" class="dock-tab" data-slide-target="3">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
         <span class="dock-label">Discord</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="3">
+      <button type="button" class="dock-tab" data-slide-target="4">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         <span class="dock-label">Procesos</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="4">
+      <button type="button" class="dock-tab" data-slide-target="5">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <span class="dock-label">Agenda</span>
       </button>
-      <button type="button" class="dock-tab" data-slide-target="5">
+      <button type="button" class="dock-tab" data-slide-target="6">
         <svg class="dock-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-        <span class="dock-label">IA & Notas</span>
+        <span class="dock-label">IA</span>
       </button>
     </nav>
   </div>
@@ -731,24 +844,24 @@
 
         <details id="phonebox-details" class="collapsible-section">
           <summary class="collapsible-summary">
-            <span>Conexión PC / PhoneBox (Opcional - Futuro)</span>
+            <span>Conexión con tu PC (App Dock PC)</span>
             <span class="chevron" aria-hidden="true">▾</span>
           </summary>
           <div class="collapsible-content">
-            <p class="field-hint">Desactivado por defecto. Mientras esté apagado, no se realiza ninguna petición a la red local.</p>
+            <p class="field-hint">Desactivado por defecto. Mientras esté apagado, no se realiza ninguna petición fuera de tu navegador.</p>
             <label class="switch-row">
-              <span>Activar conexión local con PhoneBox</span>
+              <span>Activar conexión con App Dock PC</span>
               <span class="switch-control">
                 <input id="cfg-phonebox-enabled" type="checkbox">
                 <span class="switch-track"></span>
               </span>
             </label>
             <label class="field">
-              <span class="field-label">IP / Puerto de PhoneBox</span>
-              <input id="cfg-phonebox-url" type="url" class="text-input" placeholder="http://localhost:8765 (o http://100.x.y.z:8765)" autocomplete="off">
+              <span class="field-label">URL / IP de App Dock PC</span>
+              <input id="cfg-phonebox-url" type="url" class="text-input" placeholder="https://tu-pc.ts.net (o http://localhost:8765)" autocomplete="off">
             </label>
             <label class="field">
-              <span class="field-label">Token opcional (<code>PHONEBOX_TOKEN</code>)</span>
+              <span class="field-label">Token de seguridad (opcional · <code>PHONEBOX_TOKEN</code>)</span>
               <input id="cfg-phonebox-token" type="password" class="text-input" placeholder="Opcional: solo si arrancaste el agente con token" autocomplete="new-password">
             </label>
           </div>
@@ -795,7 +908,7 @@
             <span class="chevron" aria-hidden="true">▾</span>
           </summary>
           <div class="collapsible-content">
-            <p class="field-hint">En una web estática (GitHub Pages), la contraseña bloquea la vista y recuerda el dispositivo en <code>localStorage</code>. Para proteger de verdad tu PC si expones PhoneBox, combina esto con <code>PHONEBOX_TOKEN</code> arriba.</p>
+            <p class="field-hint">En una web estática (GitHub Pages), la contraseña bloquea la vista y recuerda el dispositivo en <code>localStorage</code>. Para proteger de verdad tu PC si expones App Dock PC, combina esto con el token de seguridad arriba.</p>
             <label class="field">
               <span class="field-label">Nueva contraseña</span>
               <input id="cfg-lock-password" type="password" class="text-input" placeholder="Introduce una contraseña..." autocomplete="new-password">

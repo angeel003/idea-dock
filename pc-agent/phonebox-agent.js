@@ -616,7 +616,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (pid === process.pid || (helper.child && pid === helper.child.pid)) {
-        sendJson(res, 403, { error: 'No puedes cerrar el propio agente PhoneBox.' });
+        sendJson(res, 403, { error: 'No puedes cerrar el propio agente App Dock PC.' });
         return;
       }
 
@@ -857,7 +857,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.on('error', (err) => {
-  console.error(`[PhoneBox] Error del servidor: ${err.message}`);
+  console.error(`[App Dock PC] Error del servidor: ${err.message}`);
   helper.shutdown();
   process.exit(1);
 });
@@ -876,7 +876,7 @@ process.on('SIGTERM', () => {
 
 server.listen(PORT, HOST, () => {
   console.log('==============================================');
-  console.log('  PhoneBox PC Agent (Bajo consumo) activo');
+  console.log('  App Dock PC Agent (Bajo consumo) activo');
   console.log('==============================================');
   console.log(`  Local:     http://localhost:${PORT}`);
 

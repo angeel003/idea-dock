@@ -39,7 +39,14 @@ const UNLOCKED_HASH_SESSION_KEY = 'ideadock_unlocked_hash_session_v1';
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 const RING_CIRCUMFERENCE = 2 * Math.PI * 48;
 const HISTORY_LIMIT = 30;
-const TOTAL_SLIDES = 6;
+const TOTAL_SLIDES = 7;
+const SLIDE_OVERVIEW = 0;
+const SLIDE_MONITOR = 1;
+const SLIDE_MUSIC = 2;
+const SLIDE_DISCORD = 3;
+const SLIDE_PROCESSES = 4;
+const SLIDE_AGENDA = 5;
+const SLIDE_AI = 6;
 const MAX_PROC_ROWS = 80;
 const PROTECTED_PROCESS_NAMES = new Set([
   'system', 'idle', 'registry', 'smss', 'csrss', 'wininit', 'winlogon',
@@ -129,6 +136,34 @@ const dom = {
   deckPrevBtn: document.getElementById('deck-prev-btn'),
   deckNextBtn: document.getElementById('deck-next-btn'),
   dockTabs: document.querySelectorAll('.dock-tab'),
+  ovClockHm: document.getElementById('ov-clock-hm'),
+  ovClockSec: document.getElementById('ov-clock-sec'),
+  ovDate: document.getElementById('ov-date'),
+  ovNextCountdown: document.getElementById('ov-next-countdown'),
+  ovAgendaCount: document.getElementById('ov-agenda-count'),
+  ovAgendaList: document.getElementById('ov-agenda-list'),
+  ovGotoAgenda: document.getElementById('ov-goto-agenda'),
+  ovGotoMusic: document.getElementById('ov-goto-music'),
+  ovMusicCover: document.getElementById('ov-music-cover'),
+  ovMusicCoverFallback: document.getElementById('ov-music-cover-fallback'),
+  ovMusicTitle: document.getElementById('ov-music-title'),
+  ovMusicArtist: document.getElementById('ov-music-artist'),
+  ovMusicStatus: document.getElementById('ov-music-status'),
+  ovMusicProgressFill: document.getElementById('ov-music-progress-fill'),
+  ovMediaPrev: document.getElementById('ov-media-prev'),
+  ovMediaPlay: document.getElementById('ov-media-play'),
+  ovPlayIcon: document.getElementById('ov-play-icon'),
+  ovPauseIcon: document.getElementById('ov-pause-icon'),
+  ovMediaNext: document.getElementById('ov-media-next'),
+  ovPcBadge: document.getElementById('ov-pc-badge'),
+  ovGotoMonitor: document.getElementById('ov-goto-monitor'),
+  ovCpuVal: document.getElementById('ov-cpu-val'),
+  ovCpuBar: document.getElementById('ov-cpu-bar'),
+  ovRamVal: document.getElementById('ov-ram-val'),
+  ovRamBar: document.getElementById('ov-ram-bar'),
+  ovGpuVal: document.getElementById('ov-gpu-val'),
+  ovGpuBar: document.getElementById('ov-gpu-bar'),
+  ovNetVal: document.getElementById('ov-net-val'),
   pcCard: document.getElementById('pc-card'),
   pcCardBadge: document.getElementById('pc-card-badge'),
   pcBatteryBadge: document.getElementById('pc-battery-badge'),
@@ -399,7 +434,11 @@ function getDayKey(date) {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/* --- Navegación deslizable entre pantallas --- */
+/* --- Navegación deslizable entre pantallas (cíclica) --- */
+function wrapSlideIndex(index) {
+  return ((index % TOTAL_SLIDES) + TOTAL_SLIDES) % TOTAL_SLIDES;
+}
+
 function syncActiveSlideState(index) {
   const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
   const changed = state.activeSlide !== clamped;
@@ -411,13 +450,13 @@ function syncActiveSlideState(index) {
   });
 
   if (changed) {
-    if (clamped === 3 && state.settings.PHONEBOX_ENABLED && state.pcConnected) {
+    if (clamped === SLIDE_PROCESSES && state.settings.PHONEBOX_ENABLED && state.pcConnected) {
       startProcessesSlidePolling();
     } else {
       stopProcessesSlidePolling();
     }
 
-    if (clamped === 2 && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
+    if (clamped === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
       startDiscordPolling();
     } else {
       stopDiscordPolling();
@@ -426,15 +465,18 @@ function syncActiveSlideState(index) {
 }
 
 function goToSlide(index, smooth = true) {
-  const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
+  const wrapped = wrapSlideIndex(index);
+  const slides = dom.deckViewport.querySelectorAll('.deck-slide');
+  const targetSlide = slides[wrapped];
   const width = dom.deckViewport.clientWidth;
-  if (width > 0) {
+  if (targetSlide || width > 0) {
+    const targetLeft = targetSlide ? targetSlide.offsetLeft : wrapped * width;
     dom.deckViewport.scrollTo({
-      left: clamped * width,
+      left: targetLeft,
       behavior: smooth ? 'smooth' : 'auto'
     });
   }
-  syncActiveSlideState(clamped);
+  syncActiveSlideState(wrapped);
 }
 
 function initDeckNavigation() {
@@ -443,11 +485,63 @@ function initDeckNavigation() {
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = null;
-      const width = dom.deckViewport.clientWidth || 1;
-      const idx = Math.round(dom.deckViewport.scrollLeft / width);
-      syncActiveSlideState(idx);
+      const scrollLeft = dom.deckViewport.scrollLeft;
+      const slides = dom.deckViewport.querySelectorAll('.deck-slide');
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      slides.forEach((slide, idx) => {
+        const dist = Math.abs(slide.offsetLeft - scrollLeft);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+      syncActiveSlideState(bestIdx);
     });
   });
+
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchStartSlide = 0;
+  let touchAtStartEdge = false;
+  let touchAtEndEdge = false;
+
+  dom.deckViewport.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+      touchStartSlide = state.activeSlide;
+      const sl = dom.deckViewport.scrollLeft;
+      const maxScroll = Math.max(0, dom.deckViewport.scrollWidth - dom.deckViewport.clientWidth);
+      touchAtStartEdge = sl <= 2;
+      touchAtEndEdge = sl >= maxScroll - 2;
+    },
+    { passive: true }
+  );
+
+  dom.deckViewport.addEventListener(
+    'touchend',
+    (e) => {
+      if (e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+      if (Math.abs(dx) <= 48 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+
+      const sl = dom.deckViewport.scrollLeft;
+      const maxScroll = Math.max(0, dom.deckViewport.scrollWidth - dom.deckViewport.clientWidth);
+
+      if (touchStartSlide === TOTAL_SLIDES - 1 && dx < -48 && (touchAtEndEdge || sl >= maxScroll - 8)) {
+        goToSlide(SLIDE_OVERVIEW, true);
+      } else if (touchStartSlide === 0 && dx > 48 && (touchAtStartEdge || sl <= 8)) {
+        goToSlide(TOTAL_SLIDES - 1, true);
+      }
+    },
+    { passive: true }
+  );
 
   window.addEventListener('resize', () => {
     goToSlide(state.activeSlide, false);
@@ -470,8 +564,11 @@ function initDeckNavigation() {
     if (e.key === 'ArrowLeft') goToSlide(state.activeSlide - 1);
   });
 
-  dom.pcPill.addEventListener('click', () => goToSlide(0));
-  dom.gotoProcessesBtn.addEventListener('click', () => goToSlide(3));
+  dom.pcPill.addEventListener('click', () => goToSlide(SLIDE_MONITOR));
+  dom.gotoProcessesBtn.addEventListener('click', () => goToSlide(SLIDE_PROCESSES));
+  dom.ovGotoMonitor.addEventListener('click', () => goToSlide(SLIDE_MONITOR));
+  dom.ovGotoAgenda.addEventListener('click', () => goToSlide(SLIDE_AGENDA));
+  dom.ovGotoMusic.addEventListener('click', () => goToSlide(SLIDE_MUSIC));
 
   dom.fullscreenBtn.addEventListener('click', async () => {
     try {
@@ -491,8 +588,12 @@ function updateClockAndCountdown() {
   const now = new Date();
   const parts = getWallClockParts(now, DEFAULT_TIMEZONE);
 
-  dom.clockHm.textContent = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
-  dom.clockSec.textContent = `:${String(parts.second).padStart(2, '0')}`;
+  const hm = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
+  const sec = `:${String(parts.second).padStart(2, '0')}`;
+  dom.clockHm.textContent = hm;
+  dom.clockSec.textContent = sec;
+  if (dom.ovClockHm) dom.ovClockHm.textContent = hm;
+  if (dom.ovClockSec) dom.ovClockSec.textContent = sec;
 
   const rawDate = new Intl.DateTimeFormat('es-ES', {
     timeZone: DEFAULT_TIMEZONE,
@@ -501,7 +602,9 @@ function updateClockAndCountdown() {
     month: 'long',
     year: 'numeric'
   }).format(now);
-  dom.dateDisplay.textContent = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
+  const formattedDate = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
+  dom.dateDisplay.textContent = formattedDate;
+  if (dom.ovDate) dom.ovDate.textContent = formattedDate;
 
   updateCountdown(now);
 
@@ -532,11 +635,19 @@ function updateCountdown(now) {
   const activeEvent = timedEvents.find((ev) => nowMs >= ev.start.getTime() && nowMs < ev.end.getTime());
 
   dom.countdownPill.classList.remove('is-active', 'is-upcoming');
+  if (dom.ovNextCountdown) {
+    dom.ovNextCountdown.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
+  }
 
   if (activeEvent) {
     const remaining = activeEvent.end.getTime() - nowMs;
+    const text = `En curso · «${truncateText(activeEvent.title, 24)}» (${formatDurationShort(remaining)} rest.)`;
     dom.countdownPill.classList.add('is-active');
-    dom.countdownText.textContent = `En curso · «${truncateText(activeEvent.title, 24)}» (${formatDurationShort(remaining)} rest.)`;
+    dom.countdownText.textContent = text;
+    if (dom.ovNextCountdown) {
+      dom.ovNextCountdown.classList.add('badge-active');
+      dom.ovNextCountdown.textContent = text;
+    }
     return;
   }
 
@@ -546,17 +657,30 @@ function updateCountdown(now) {
 
   if (nextToday) {
     const untilMs = nextToday.start.getTime() - nowMs;
+    const text = `Próxima en ${formatDurationShort(untilMs)} · «${truncateText(nextToday.title, 24)}»`;
     dom.countdownPill.classList.add('is-upcoming');
-    dom.countdownText.textContent = `Próxima en ${formatDurationShort(untilMs)} · «${truncateText(nextToday.title, 24)}»`;
+    dom.countdownText.textContent = text;
+    if (dom.ovNextCountdown) {
+      dom.ovNextCountdown.classList.add('badge-upcoming');
+      dom.ovNextCountdown.textContent = text;
+    }
     return;
   }
 
   if (state.events.length === 0 && !state.settings.APPLE_ICS_URL && !state.settings.TEAMS_ICS_URL && !state.isDemoMode) {
     dom.countdownText.textContent = 'Agenda sin configurar';
+    if (dom.ovNextCountdown) {
+      dom.ovNextCountdown.classList.add('badge-finished');
+      dom.ovNextCountdown.textContent = 'Agenda sin configurar';
+    }
     return;
   }
 
   dom.countdownText.textContent = 'Sin más eventos hoy';
+  if (dom.ovNextCountdown) {
+    dom.ovNextCountdown.classList.add('badge-finished');
+    dom.ovNextCountdown.textContent = 'Sin más eventos hoy';
+  }
 }
 
 function setSyncStatus(mode, label, title = '') {
@@ -610,7 +734,71 @@ function getDayHeadersInfo(now) {
   return days;
 }
 
+function renderOverviewAgenda() {
+  if (!dom.ovAgendaList || !dom.ovAgendaCount) return;
+
+  const now = new Date();
+  const nowMs = now.getTime();
+  const days = getDayHeadersInfo(now);
+  const today = days[0];
+
+  const todayEvents = today
+    ? state.events.filter((ev) => ev.end.getTime() > today.startMs && ev.start.getTime() < today.endMs)
+    : [];
+
+  let items = todayEvents.filter((ev) => ev.end.getTime() > nowMs);
+  let showingUpcomingFallback = false;
+
+  if (todayEvents.length === 0) {
+    items = state.events.filter((ev) => ev.end.getTime() > nowMs).slice(0, 4);
+    showingUpcomingFallback = items.length > 0;
+  } else if (items.length === 0) {
+    items = todayEvents.slice(-3);
+  }
+
+  const badgeCount = todayEvents.length > 0 ? todayEvents.length : items.length;
+  dom.ovAgendaCount.textContent =
+    showingUpcomingFallback && badgeCount > 0
+      ? `${badgeCount} próximos`
+      : `${badgeCount} ${badgeCount === 1 ? 'evento' : 'eventos'}`;
+
+  if (items.length === 0) {
+    const hasUrls = Boolean(state.settings.APPLE_ICS_URL || state.settings.TEAMS_ICS_URL);
+    dom.ovAgendaList.innerHTML = hasUrls || state.isDemoMode
+      ? '<p class="placeholder-text">Libre por hoy. No quedan eventos pendientes.</p>'
+      : '<p class="placeholder-text">Configura tus calendarios en Ajustes para ver tus citas de hoy aquí.</p>';
+    return;
+  }
+
+  dom.ovAgendaList.innerHTML = items
+    .slice(0, 4)
+    .map((ev) => {
+      const startMs = ev.start.getTime();
+      const endMs = ev.end.getTime();
+      const isActive = !ev.isAllDay && nowMs >= startMs && nowMs < endMs;
+      const isFinished = nowMs >= endMs;
+      const timeTxt = ev.isAllDay ? 'Todo el día' : formatTimeHm(ev.start);
+      const dayTag = showingUpcomingFallback
+        ? ` · ${new Intl.DateTimeFormat('es-ES', { timeZone: DEFAULT_TIMEZONE, weekday: 'short', day: 'numeric' }).format(ev.start)}`
+        : '';
+      const badge = isActive
+        ? '<span class="status-badge badge-active">Ahora</span>'
+        : isFinished
+          ? '<span class="status-badge badge-finished">Fin</span>'
+          : '<span class="status-badge badge-upcoming">Próx.</span>';
+      return `
+        <div class="ov-agenda-row source-${escapeHtml(ev.source)} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''}">
+          <span class="ov-agenda-time">${escapeHtml(timeTxt)}</span>
+          <span class="ov-agenda-title">${escapeHtml(ev.title)}${escapeHtml(dayTag)}</span>
+          ${badge}
+        </div>
+      `;
+    })
+    .join('');
+}
+
 function renderAgenda() {
+  renderOverviewAgenda();
   dom.demoBadge.classList.toggle('hidden', !state.isDemoMode);
   renderAgendaErrors();
 
@@ -965,6 +1153,13 @@ function clearMediaArtwork() {
   dom.mediaCoverFallback.classList.remove('hidden');
   dom.mediaAmbientBg.style.backgroundImage = '';
   dom.mediaAmbientBg.classList.remove('has-art');
+  if (dom.ovMusicCover) {
+    dom.ovMusicCover.removeAttribute('src');
+    dom.ovMusicCover.classList.add('hidden');
+  }
+  if (dom.ovMusicCoverFallback) {
+    dom.ovMusicCoverFallback.classList.remove('hidden');
+  }
 }
 
 async function syncMediaArtwork(media) {
@@ -993,6 +1188,13 @@ async function syncMediaArtwork(media) {
   dom.mediaCoverFallback.classList.add('hidden');
   dom.mediaAmbientBg.style.backgroundImage = `url("${nextUrl}")`;
   dom.mediaAmbientBg.classList.add('has-art');
+  if (dom.ovMusicCover) {
+    dom.ovMusicCover.src = nextUrl;
+    dom.ovMusicCover.classList.remove('hidden');
+  }
+  if (dom.ovMusicCoverFallback) {
+    dom.ovMusicCoverFallback.classList.add('hidden');
+  }
 }
 
 function updatePlayPauseIcon(isPlaying) {
@@ -1001,11 +1203,20 @@ function updatePlayPauseIcon(isPlaying) {
   dom.mediaPauseIcon.classList.toggle('hidden', !state.isMediaPlaying);
   dom.mediaPlayPauseBtn.title = state.isMediaPlaying ? 'Pausar' : 'Reproducir';
   dom.mediaPlayPauseBtn.setAttribute('aria-label', state.isMediaPlaying ? 'Pausar' : 'Reproducir');
+  if (dom.ovPlayIcon) dom.ovPlayIcon.classList.toggle('hidden', state.isMediaPlaying);
+  if (dom.ovPauseIcon) dom.ovPauseIcon.classList.toggle('hidden', !state.isMediaPlaying);
+  if (dom.ovMediaPlay) {
+    dom.ovMediaPlay.title = state.isMediaPlaying ? 'Pausar' : 'Reproducir';
+    dom.ovMediaPlay.setAttribute('aria-label', state.isMediaPlaying ? 'Pausar' : 'Reproducir');
+  }
 }
 
 function renderMediaState(media) {
   dom.mediaStatusBadge.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
   dom.mediaEq.classList.remove('is-playing');
+  if (dom.ovMusicStatus) {
+    dom.ovMusicStatus.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
+  }
 
   if (!media || !media.active) {
     dom.mediaStatusBadge.classList.add('badge-finished');
@@ -1017,6 +1228,13 @@ function renderMediaState(media) {
     dom.mediaProgressWrap.classList.add('hidden');
     dom.mediaVolLabel.textContent = 'Volumen de la app de música';
     dom.mediaVolSlider.disabled = true;
+    if (dom.ovMusicStatus) {
+      dom.ovMusicStatus.classList.add('badge-finished');
+      dom.ovMusicStatus.textContent = 'Sin reproducción';
+    }
+    if (dom.ovMusicTitle) dom.ovMusicTitle.textContent = 'Sin pista activa';
+    if (dom.ovMusicArtist) dom.ovMusicArtist.textContent = 'Control global de Windows';
+    if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = '0%';
     updatePlayPauseIcon(false);
     clearMediaArtwork();
     return;
@@ -1028,9 +1246,18 @@ function renderMediaState(media) {
   dom.mediaStatusBadge.textContent = isPlaying ? 'Reproduciendo' : 'En pausa';
   dom.mediaEq.classList.toggle('is-playing', isPlaying);
 
-  dom.mediaTitle.textContent = media.title || 'Multimedia activa';
-  dom.mediaArtist.textContent = media.artist || 'Artista desconocido';
+  const title = media.title || 'Multimedia activa';
+  const artist = media.artist || 'Artista desconocido';
+  dom.mediaTitle.textContent = title;
+  dom.mediaArtist.textContent = artist;
   dom.mediaAlbum.textContent = media.album || '';
+
+  if (dom.ovMusicStatus) {
+    dom.ovMusicStatus.classList.add(isPlaying ? 'badge-active' : 'badge-upcoming');
+    dom.ovMusicStatus.textContent = isPlaying ? 'Reproduciendo' : 'En pausa';
+  }
+  if (dom.ovMusicTitle) dom.ovMusicTitle.textContent = title;
+  if (dom.ovMusicArtist) dom.ovMusicArtist.textContent = media.app ? `${artist} · ${media.app}` : artist;
 
   if (media.app) {
     dom.mediaAppPill.textContent = media.app;
@@ -1042,11 +1269,13 @@ function renderMediaState(media) {
   if (media.durationSec > 0) {
     const pct = Math.min(100, Math.max(0, (media.positionSec / media.durationSec) * 100));
     dom.mediaProgressFill.style.width = `${pct.toFixed(1)}%`;
+    if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = `${pct.toFixed(1)}%`;
     dom.mediaTimeCur.textContent = formatTrackTime(media.positionSec);
     dom.mediaTimeDur.textContent = formatTrackTime(media.durationSec);
     dom.mediaProgressWrap.classList.remove('hidden');
   } else {
     dom.mediaProgressWrap.classList.add('hidden');
+    if (dom.ovMusicProgressFill) dom.ovMusicProgressFill.style.width = '0%';
   }
 
   const appName = media.appProcessName || media.app || 'Música';
@@ -1090,6 +1319,34 @@ function formatGpuSubtext(g) {
   return parts.join(' · ');
 }
 
+function renderOverviewPerformance(opts) {
+  if (!dom.ovPcBadge) return;
+  dom.ovPcBadge.classList.remove('badge-active', 'badge-upcoming', 'badge-finished');
+
+  if (!opts || !opts.online) {
+    dom.ovPcBadge.classList.add('badge-finished');
+    dom.ovPcBadge.textContent = opts?.disabled ? 'Desactivado' : 'PC offline';
+    dom.ovCpuVal.textContent = '--%';
+    dom.ovRamVal.textContent = '--%';
+    dom.ovGpuVal.textContent = '--%';
+    dom.ovNetVal.textContent = '--';
+    dom.ovCpuBar.style.width = '0%';
+    dom.ovRamBar.style.width = '0%';
+    dom.ovGpuBar.style.width = '0%';
+    return;
+  }
+
+  dom.ovPcBadge.classList.add('badge-active');
+  dom.ovPcBadge.textContent = opts.hostname || 'PC activo';
+  dom.ovCpuVal.textContent = `${opts.cpuPct}%`;
+  dom.ovRamVal.textContent = `${opts.ramPct}%`;
+  dom.ovGpuVal.textContent = `${opts.gpuPct}%`;
+  dom.ovNetVal.textContent = formatNetRate(opts.netTotalKBs);
+  dom.ovCpuBar.style.width = `${Math.min(100, Math.max(0, opts.cpuPct))}%`;
+  dom.ovRamBar.style.width = `${Math.min(100, Math.max(0, opts.ramPct))}%`;
+  dom.ovGpuBar.style.width = `${Math.min(100, Math.max(0, opts.gpuPct))}%`;
+}
+
 function updatePcUi(status) {
   dom.pcCardBadge.classList.remove('badge-active', 'badge-finished');
 
@@ -1108,14 +1365,15 @@ function updatePcUi(status) {
     dom.pcOnlineView.classList.add('hidden');
 
     dom.musicOfflineMsg.textContent =
-      'Conecta PhoneBox para ver la carátula de Spotify/YouTube/Windows, el progreso de la pista y controlar reproducción y volumen.';
+      'Conecta App Dock PC para ver la carátula de Spotify/YouTube/Windows, el progreso de la pista y controlar reproducción y volumen.';
     dom.musicOfflineView.classList.remove('hidden');
     dom.musicOnlineView.classList.add('hidden');
-    clearMediaArtwork();
+    renderMediaState(null);
 
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
     dom.procCountBadge.textContent = '0 procesos';
+    renderOverviewPerformance({ online: false, disabled: true });
     return;
   }
 
@@ -1138,13 +1396,14 @@ function updatePcUi(status) {
     dom.pcOfflineView.classList.remove('hidden');
     dom.pcOnlineView.classList.add('hidden');
 
-    dom.musicOfflineMsg.textContent = 'PC apagado o sin conexión con el agente PhoneBox.';
+    dom.musicOfflineMsg.textContent = 'PC apagado o sin conexión con App Dock PC.';
     dom.musicOfflineView.classList.remove('hidden');
     dom.musicOnlineView.classList.add('hidden');
-    clearMediaArtwork();
+    renderMediaState(null);
 
     dom.procOfflineView.classList.remove('hidden');
     dom.procTableWrap.classList.add('hidden');
+    renderOverviewPerformance({ online: false, disabled: false });
     return;
   }
 
@@ -1259,18 +1518,29 @@ function updatePcUi(status) {
       .join('');
   }
 
-  // Slide 1: Música
+  // Música
   dom.musicOfflineView.classList.add('hidden');
   dom.musicOnlineView.classList.remove('hidden');
   renderMediaState(d.media);
 
-  // Slide 3: Procesos
+  // Resumen compacto de rendimiento
+  const primaryGpuPct = gpu1?.available ? gpu1Pct : gpu0Pct;
+  renderOverviewPerformance({
+    online: true,
+    hostname: d.hostname || 'PC activo',
+    cpuPct,
+    ramPct,
+    gpuPct: primaryGpuPct,
+    netTotalKBs: rxKBs + txKBs
+  });
+
+  // Procesos
   dom.procOfflineView.classList.add('hidden');
   dom.procTableWrap.classList.remove('hidden');
-  if (wasOffline && state.activeSlide === 3) {
+  if (wasOffline && state.activeSlide === SLIDE_PROCESSES) {
     startProcessesSlidePolling();
   }
-  if (wasOffline && state.activeSlide === 2 && !state.discordDemoMode) {
+  if (wasOffline && state.activeSlide === SLIDE_DISCORD && !state.discordDemoMode) {
     startDiscordPolling();
   }
 }
@@ -1382,7 +1652,7 @@ function startProcessesSlidePolling() {
   loadProcessesList();
   clearInterval(state.processesTimerId);
   state.processesTimerId = setInterval(() => {
-    if (state.activeSlide === 3 && state.settings.PHONEBOX_ENABLED && state.pcConnected) {
+    if (state.activeSlide === SLIDE_PROCESSES && state.settings.PHONEBOX_ENABLED && state.pcConnected) {
       loadProcessesList();
     }
   }, 4000);
@@ -1395,17 +1665,25 @@ function stopProcessesSlidePolling() {
   }
 }
 
+function getDefaultPhoneBoxUrl() {
+  if (window.location.protocol === 'http:' && window.location.hostname) {
+    return `http://${window.location.hostname}:8765`;
+  }
+  return 'http://localhost:8765';
+}
+
 function enablePhoneBoxQuickly() {
   saveSettings({
     ...state.settings,
     PHONEBOX_ENABLED: true,
-    PHONEBOX_URL: state.settings.PHONEBOX_URL || 'http://localhost:8765'
+    PHONEBOX_URL: state.settings.PHONEBOX_URL || getDefaultPhoneBoxUrl()
   });
   refreshPcBridge();
   showToast(`Monitor PC activado (${state.settings.PHONEBOX_URL}).`, 'success');
 }
 
 function initPcEvents() {
+  dom.pcQuickEnableBtn.textContent = `Activar Monitor PC (${getDefaultPhoneBoxUrl().replace(/^https?:\/\//, '')})`;
   dom.pcQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.musicQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
   dom.procQuickEnableBtn.addEventListener('click', enablePhoneBoxQuickly);
@@ -1686,7 +1964,7 @@ function initSettingsEvents() {
         clientId: state.settings.DISCORD_CLIENT_ID,
         clientSecret: state.settings.DISCORD_CLIENT_SECRET
       }).then(() => {
-        if (state.activeSlide === 2) pollDiscordOnce();
+        if (state.activeSlide === SLIDE_DISCORD) pollDiscordOnce();
       });
     }
     refreshPlaylistsStrip();
@@ -1699,7 +1977,7 @@ function initSettingsEvents() {
   dom.loadDemoBtn.addEventListener('click', () => {
     closeSettingsModal();
     activateDemoMode();
-    goToSlide(4);
+    goToSlide(SLIDE_AGENDA);
   });
 
   dom.exportJsonBtn.addEventListener('click', () => {
@@ -2183,7 +2461,7 @@ function renderDiscordUi(status) {
     dom.discordDemoBtn.textContent = 'Salir Demo';
   } else if (!state.settings.PHONEBOX_ENABLED) {
     dom.discordStatusBadge.classList.add('badge-finished');
-    dom.discordStatusBadge.textContent = 'PhoneBox desactivado';
+    dom.discordStatusBadge.textContent = 'Agente PC desactivado';
     dom.discordDemoBtn.textContent = 'Vista Demo';
   } else if (!status?.running) {
     dom.discordStatusBadge.classList.add('badge-finished');
@@ -2301,7 +2579,7 @@ function startDiscordPolling() {
   pollDiscordOnce();
   clearInterval(state.discordTimerId);
   state.discordTimerId = setInterval(() => {
-    if (state.activeSlide === 2 && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
+    if (state.activeSlide === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED && !state.discordDemoMode) {
       pollDiscordOnce();
     }
   }, 2000);
@@ -2327,7 +2605,7 @@ function toggleDiscordDemoMode() {
       if (state.discordDemoMode) renderDiscordUi(buildDiscordDemoStatus());
     }, 1500);
   } else {
-    if (state.activeSlide === 2 && state.settings.PHONEBOX_ENABLED) {
+    if (state.activeSlide === SLIDE_DISCORD && state.settings.PHONEBOX_ENABLED) {
       startDiscordPolling();
     } else {
       pollDiscordOnce();
@@ -2470,6 +2748,26 @@ function registerServiceWorker() {
   }
 }
 
+function applyRemoteConfigFromHash() {
+  const rawHash = (window.location.hash || '').replace(/^#/, '');
+  if (!rawHash || !rawHash.includes('pb_url=')) return;
+
+  const params = new URLSearchParams(rawHash);
+  const pbUrl = (params.get('pb_url') || '').trim();
+  const pbToken = (params.get('pb_token') || '').trim();
+  if (!isSafeHttpUrl(pbUrl)) return;
+
+  saveSettings({
+    ...state.settings,
+    PHONEBOX_ENABLED: true,
+    PHONEBOX_URL: pbUrl.replace(/\/+$/, ''),
+    PHONEBOX_TOKEN: pbToken || state.settings.PHONEBOX_TOKEN
+  });
+
+  window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+  showToast('Conexión remota con App Dock PC guardada en este dispositivo.', 'success');
+}
+
 function startAppServices() {
   if (!state.servicesStarted) {
     state.servicesStarted = true;
@@ -2493,6 +2791,7 @@ function startAppServices() {
     }, AUTO_REFRESH_MS);
   }
 
+  applyRemoteConfigFromHash();
   syncCalendars();
   refreshPcBridge();
 }

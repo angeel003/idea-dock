@@ -70,13 +70,13 @@ async function showStatus() {
   const live = await fetchJson(`${PHONEBOX_BASE}/discord/status`, {}, 1500);
   if (live.ok) {
     const s = live.data;
-    console.log(`PhoneBox (8765):       ACTIVO`);
+    console.log(`App Dock PC (8765):    ACTIVO`);
     console.log(`Discord Desktop:       ${s.running ? 'Abierto' : 'Cerrado'}`);
     console.log(`RPC conectado/auth:    ${s.rpcConnected ? 'Sí' : 'No'} / ${s.authorized ? 'Autorizado' : 'Sin autorizar'}`);
     console.log(`En llamada:            ${s.inCall ? `Sí (${s.channel?.name || 'Canal'})` : 'No'}`);
     if (s.lastError) console.log(`Último aviso RPC:      ${s.lastError}`);
   } else {
-    console.log('PhoneBox (8765):       No detectado o apagado (abre iniciar-phonebox-pc.bat).');
+    console.log('App Dock PC (8765):    No detectado o apagado (abre Iniciar Idea Dock.bat).');
   }
   console.log('---------------------\n');
 }
@@ -85,7 +85,7 @@ function showInstructions() {
   console.log('\n=== Instrucciones rápidas y caducidad ===');
   console.log('1) Los Client ID y Client Secret NO caducan nunca.');
   console.log('2) Solo caducan los "access_token" temporales (~1h en Spotify, ~7d en Discord),');
-  console.log('   y tanto Idea Dock (Spotify PKCE) como PhoneBox (Discord RPC) los renuevan solos');
+  console.log('   y tanto Idea Dock (Spotify PKCE) como App Dock PC (Discord RPC) los renuevan solos');
   console.log('   automáticamente usando su refresh_token.');
   console.log('');
   console.log('--- Spotify (PKCE sin Client Secret) ---');
@@ -142,11 +142,11 @@ async function configureDiscordInteractive(rl) {
   );
 
   if (res.ok) {
-    console.log('PhoneBox aplicado al instante. Si Discord Desktop muestra una ventana emergente, pulsa Autorizar.');
+    console.log('App Dock PC aplicado al instante. Si Discord Desktop muestra una ventana emergente, pulsa Autorizar.');
     if (res.data?.lastError) console.log(`Aviso: ${res.data.lastError}`);
     console.log('');
   } else {
-    console.log('PhoneBox no está corriendo ahora (o usa token). Inicia o reinicia iniciar-phonebox-pc.bat para aplicar.\n');
+    console.log('App Dock PC no está corriendo ahora (o usa token). Inicia o reinicia Iniciar Idea Dock.bat para aplicar.\n');
   }
 }
 
@@ -169,7 +169,7 @@ async function forceRenewDiscord() {
   );
 
   if (res.ok) {
-    console.log('Renovación lanzada en PhoneBox. Acepta el aviso en Discord Desktop si aparece.');
+    console.log('Renovación lanzada en App Dock PC. Acepta el aviso en Discord Desktop si aparece.');
     if (res.data?.lastError) console.log(`Aviso: ${res.data.lastError}`);
     console.log('');
     return;
