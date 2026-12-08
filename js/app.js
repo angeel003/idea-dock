@@ -2750,12 +2750,12 @@ function registerServiceWorker() {
 
 function applyRemoteConfigFromHash() {
   const rawHash = (window.location.hash || '').replace(/^#/, '');
-  if (!rawHash || !rawHash.includes('pb_url=')) return;
+  if (!rawHash || !rawHash.includes('pb_url=')) return false;
 
   const params = new URLSearchParams(rawHash);
   const pbUrl = (params.get('pb_url') || '').trim();
   const pbToken = (params.get('pb_token') || '').trim();
-  if (!isSafeHttpUrl(pbUrl)) return;
+  if (!isSafeHttpUrl(pbUrl)) return false;
 
   saveSettings({
     ...state.settings,
@@ -2766,6 +2766,7 @@ function applyRemoteConfigFromHash() {
 
   window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
   showToast('Conexión remota con App Dock PC guardada en este dispositivo.', 'success');
+  return true;
 }
 
 function startAppServices() {
@@ -2779,6 +2780,12 @@ function startAppServices() {
     initPcEvents();
     initPlaylistsEvents();
     initDiscordEvents();
+
+    window.addEventListener('hashchange', () => {
+      if (applyRemoteConfigFromHash()) {
+        refreshPcBridge();
+      }
+    });
 
     updateClockAndCountdown();
     setInterval(updateClockAndCountdown, 1000);

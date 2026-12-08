@@ -1,4 +1,4 @@
-export const DEFAULT_TIMEOUT_MS = 1200;
+export const DEFAULT_TIMEOUT_MS = 3500;
 
 function validatePhoneBoxConfig(config) {
   if (!config?.PHONEBOX_ENABLED) {
@@ -11,7 +11,7 @@ function validatePhoneBoxConfig(config) {
       enabled: true,
       baseUrl: '',
       token: '',
-      error: 'URL de PhoneBox no válida'
+      error: 'URL de App Dock PC no válida'
     };
   }
   const token = typeof config.PHONEBOX_TOKEN === 'string' ? config.PHONEBOX_TOKEN.trim() : '';
@@ -81,7 +81,7 @@ export async function fetchPcMetrics(config, timeoutMs = DEFAULT_TIMEOUT_MS) {
       connected: false,
       latencyMs: null,
       data: null,
-      error: err.name === 'AbortError' ? 'Timeout (1200 ms)' : err.message || 'Sin conexión'
+      error: err.name === 'AbortError' ? `Timeout (${timeoutMs} ms)` : err.message || 'Sin conexión'
     };
   } finally {
     clearTimeout(timer);
@@ -94,7 +94,7 @@ export async function fetchPcMetrics(config, timeoutMs = DEFAULT_TIMEOUT_MS) {
 export async function fetchPcProcesses(config, timeoutMs = 3500) {
   const check = validatePhoneBoxConfig(config);
   if (!check.enabled || !check.ok) {
-    throw new Error(check.error || 'PhoneBox no está activado.');
+    throw new Error(check.error || 'App Dock PC no está activado.');
   }
 
   const controller = new AbortController();
@@ -129,7 +129,7 @@ export async function fetchPcProcesses(config, timeoutMs = 3500) {
 export async function killPcProcess(config, pid, force = false, timeoutMs = 4500) {
   const check = validatePhoneBoxConfig(config);
   if (!check.enabled || !check.ok) {
-    throw new Error(check.error || 'PhoneBox no está activado.');
+    throw new Error(check.error || 'App Dock PC no está activado.');
   }
 
   const controller = new AbortController();
@@ -193,7 +193,7 @@ export async function fetchMediaArtwork(config, timeoutMs = 3000) {
 export async function sendMediaControl(config, action, extraPayload = {}, timeoutMs = 2500) {
   const check = validatePhoneBoxConfig(config);
   if (!check.enabled || !check.ok) {
-    throw new Error(check.error || 'PhoneBox no está activado.');
+    throw new Error(check.error || 'App Dock PC no está activado.');
   }
 
   const controller = new AbortController();
@@ -229,7 +229,7 @@ export async function sendMediaControl(config, action, extraPayload = {}, timeou
 export async function openMediaUri(config, uri, timeoutMs = 3500) {
   const check = validatePhoneBoxConfig(config);
   if (!check.enabled || !check.ok) {
-    throw new Error(check.error || 'PhoneBox no está activado.');
+    throw new Error(check.error || 'App Dock PC no está activado.');
   }
 
   const controller = new AbortController();
@@ -317,7 +317,7 @@ export async function fetchDiscordStatus(config, timeoutMs = 2500) {
 export async function sendDiscordAction(config, action, payload = {}, timeoutMs = 3500) {
   const check = validatePhoneBoxConfig(config);
   if (!check.enabled || !check.ok) {
-    throw new Error(check.error || 'PhoneBox no está activado.');
+    throw new Error(check.error || 'App Dock PC no está activado.');
   }
 
   const controller = new AbortController();
