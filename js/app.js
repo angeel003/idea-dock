@@ -3134,9 +3134,10 @@ function renderDiscordUi(status) {
   } else {
     dom.discordParticipants.innerHTML = participants
       .map((p) => {
-        const initials = String(p.username || 'U').trim().slice(0, 2).toUpperCase();
+        const displayName = p.displayName || p.username || 'Usuario';
+        const initials = String(displayName).trim().slice(0, 2).toUpperCase();
         const avatar = isSafeHttpUrl(p.avatarUrl)
-          ? `<img class="discord-avatar-img" src="${escapeHtml(p.avatarUrl)}" alt="${escapeHtml(p.username)}">`
+          ? `<img class="discord-avatar-img" src="${escapeHtml(p.avatarUrl)}" alt="${escapeHtml(displayName)}">`
           : `<span class="discord-avatar-initials">${escapeHtml(initials)}</span>`;
 
         const badges = [];
@@ -3153,7 +3154,7 @@ function renderDiscordUi(status) {
               ${avatar}
               ${badges.length ? `<div class="discord-state-badges">${badges.join('')}</div>` : ''}
             </div>
-            <span class="discord-user-name">${escapeHtml(p.username || 'Usuario')}</span>
+            <span class="discord-user-name">${escapeHtml(displayName)}</span>
           </div>
         `;
       })
@@ -3167,7 +3168,7 @@ function renderDiscordUi(status) {
   for (const ch of rpcChannels) {
     const isCurrent = status?.channel?.id && ch.id === status.channel.id;
     parts.push(`
-      <button type="button" class="discord-channel-pill ${isCurrent ? 'is-current' : ''}" data-discord-channel-id="${escapeHtml(ch.id)}">
+      <button type="button" class="discord-channel-pill ${isCurrent ? 'is-current' : ''}" data-discord-channel-id="${escapeHtml(ch.id)}" title="${escapeHtml(ch.guildName || ch.name)}">
         <span># ${escapeHtml(ch.name)}</span>
       </button>
     `);
@@ -3185,7 +3186,7 @@ function renderDiscordUi(status) {
   dom.discordChannelsList.innerHTML =
     parts.length > 0
       ? parts.join('')
-      : '<span class="placeholder-text">Cuando estés en un servidor con voz verás sus canales aquí (o añade uno con + Canal).</span>';
+      : '<span class="placeholder-text">Los canales de voz en los que entres en Discord aparecerán aquí automáticamente.</span>';
 }
 
 async function pollDiscordOnce() {

@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const AUTH_FILE = path.join(__dirname, '.discord-auth.json');
+const MAX_RECENT_CHANNELS = 8;
 
 const OP_HANDSHAKE = 0;
 const OP_FRAME = 1;
@@ -50,6 +51,7 @@ class DiscordRpcClient {
 
     this.subscribedChannelId = null;
     this.guildNameMap = new Map();
+    this.recentChannels = [];
     this.loadAuthStore();
   }
 
@@ -61,6 +63,18 @@ class DiscordRpcClient {
       if (raw?.clientSecret) this.config.clientSecret = String(raw.clientSecret).trim();
       if (raw?.redirectUri) this.config.redirectUri = String(raw.redirectUri).trim();
       if (raw?.tokens?.access_token) this.tokens = raw.tokens;
+      if (Array.isArray(raw?.recentChannels)) {
+        this.recentChannels = raw.recentChannels
+          .filter((c) => c && typeof c.id === 'string' && c.id && typeof c.name === 'string')
+          .slice(0, MAX_RECENT_CHANNELS)
+          .map((c) => ({
+            id: String(c.id),
+            name: String(c.name),
+            guildId: String(c.guildId || ''),
+            guildName: String(c.guildName || '')
+          }));
+        this.state.voiceChannels = [...this.recentChannels];
+      }
     } catch {
       // Ignorar si no existe o está corrupto
     }
@@ -68,18 +82,46 @@ class DiscordRpcClient {
 
   saveAuthStore() {
     try {
+      let existing = {};
+      if (fs.existsSync(AUTH_FILE)) {
+        try {
+          existing = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) || {};
+        } catch {
+          existing = {};
+        }
+      }
       fs.writeFileSync(
         AUTH_FILE,
         JSON.stringify({
+          ...existing,
           clientId: this.config.clientId,
           clientSecret: this.config.clientSecret,
           redirectUri: this.config.redirectUri,
-          tokens: this.tokens
+          tokens: this.tokens,
+          recentChannels: this.recentChannels
         }, null, 2),
         'utf8'
       );
     } catch {
       // Ignorar fallo de escritura
+    }
+  }
+
+  recordRecentChannel(ch, persist = true) {
+    if (!ch?.id || !ch?.name) return;
+    const entry = {
+      id: String(ch.id),
+      name: String(ch.name),
+      guildId: String(ch.guildId || ''),
+      guildName: String(ch.guildName || '')
+    };
+    this.recentChannels = [
+      entry,
+      ...this.recentChannels.filter((c) => c.id !== entry.id)
+    ].slice(0, MAX_RECENT_CHANNELS);
+    this.state.voiceChannels = [...this.recentChannels];
+    if (persist) {
+      this.saveAuthStore();
     }
   }
 
@@ -446,6 +488,7 @@ class DiscordRpcClient {
         ? ch.voice_states.map((vs) => this.#mapVoiceState(vs))
         : [];
 
+      this.recordRecentChannel(this.state.channel, true);
       await this.#subscribeChannelEvents(ch.id);
     } catch {
       // Ignorar
@@ -534,30 +577,19 @@ class DiscordRpcClient {
     try {
       const guildsRes = await this.request('GET_GUILDS');
       const guilds = Array.isArray(guildsRes?.guilds) ? guildsRes.guilds : [];
-      const voiceChannels = [];
-      for (const g of guilds.slice(0, 12)) {
-        this.guildNameMap.set(g.id, g.name);
-        try {
-          const chRes = await this.request('GET_CHANNELS', { guild_id: g.id });
-          const chans = Array.isArray(chRes?.channels) ? chRes.channels : [];
-          for (const c of chans) {
-            if (c.type === 2 || c.type === 13) {
-              voiceChannels.push({
-                id: c.id,
-                name: c.name,
-                guildId: g.id,
-                guildName: g.name
-              });
-            }
-          }
-        } catch {
-          // Saltar servidor sin acceso
+      for (const g of guilds) {
+        if (g?.id && g?.name) {
+          this.guildNameMap.set(g.id, g.name);
         }
       }
-      this.state.voiceChannels = voiceChannels;
-      return voiceChannels;
+      this.recentChannels = this.recentChannels.map((c) => ({
+        ...c,
+        guildName: (c.guildId && this.guildNameMap.get(c.guildId)) || c.guildName
+      }));
+      this.state.voiceChannels = [...this.recentChannels];
+      return this.state.voiceChannels;
     } catch {
-      return [];
+      return [...this.recentChannels];
     }
   }
 
