@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const readline = require('node:readline/promises');
-const { DiscordBotClient, buildBotInviteUrl } = require('./discord-bot');
 
 const AUTH_FILE = path.join(__dirname, '.discord-auth.json');
 const REMOTE_CONFIG_FILE = path.join(__dirname, '.remote-config.json');
@@ -98,53 +97,22 @@ async function fetchJson(url, options = {}, timeoutMs = 2000) {
   }
 }
 
-async function testBotLiveDirectly() {
-  const bot = new DiscordBotClient();
-  if (!bot.isConfigured()) {
-    console.log('No hay Bot Token configurado.');
-    return;
-  }
-  console.log('\nConectando directamente al Gateway de Discord (espera unos segundos)...');
-  try {
-    const ok = await bot.ensureConnected(6000);
-    await new Promise((r) => setTimeout(r, 1200));
-    const s = bot.getStatus();
-    console.log(`Conectado al Gateway:  ${ok ? 'Sí' : 'No'}`);
-    console.log(`Bot conectado como:    ${s.botTag || '(desconocido)'}`);
-    console.log(`Servidores con el bot: ${s.guildsCount}`);
-    console.log(`Canales de voz vistos: ${s.voiceChannels?.length || 0}`);
-    console.log(`En llamada ahora:      ${s.inCall ? `Sí -> ${s.guild?.name || ''} / #${s.channel?.name || ''}` : 'No'}`);
-    if (s.inCall && s.participants?.length) {
-      console.log(`Participantes (${s.participants.length}):   ${s.participants.map((p) => p.username).join(', ')}`);
-    }
-    if (s.lastError) console.log(`Aviso:                 ${s.lastError}`);
-  } finally {
-    bot.close();
-  }
-  console.log('');
-}
-
 async function showStatus() {
   const store = readAuthStore();
   console.log('\n--- Estado actual ---');
   console.log(`Archivo local (.discord-auth.json): ${fs.existsSync(AUTH_FILE) ? 'Presente' : 'Aún no creado'}`);
   console.log(`Discord Client ID:     ${store.clientId ? maskSecret(store.clientId) : '(no configurado)'}`);
-  console.log(`Discord Bot Token:     ${maskSecret(store.botToken)}`);
-  console.log(`Discord User ID:       ${store.userId || '(auto-detectar usuario en voz)'}`);
-  console.log(`Client Secret (RPC):   ${maskSecret(store.clientSecret)}`);
+  console.log(`Discord Client Secret: ${maskSecret(store.clientSecret)}`);
+  console.log(`Redirect URI Discord:  ${store.redirectUri}`);
+  console.log(`Token RPC guardado:    ${store.tokens?.access_token ? 'Sí' : 'No'} | refresh_token: ${store.tokens?.refresh_token ? 'Sí' : 'No'}`);
 
   const live = await fetchJson(`${PHONEBOX_BASE}/discord/status`, {}, 5000);
   if (live.ok) {
     const s = live.data;
-    console.log(`App Dock PC (8765):    ACTIVO`);
-    console.log(`Modo Discord activo:   ${s.mode === 'bot' ? 'Bot Gateway' : 'RPC local'}`);
+    console.log('App Dock PC (8765):    ACTIVO');
     console.log(`Discord Desktop:       ${s.running ? 'Abierto' : 'Cerrado'}`);
-    console.log(`Bot/RPC conectado:     ${s.rpcConnected ? 'Sí' : 'No'} / ${s.authorized ? 'Autorizado' : 'Sin autorizar'}`);
-    if (s.botTag) console.log(`Bot conectado:         ${s.botTag} (${s.guildsCount || 0} servidores)`);
-    console.log(`En llamada:            ${s.inCall ? `Sí (${s.guild?.name || ''} · ${s.channel?.name || 'Canal'})` : 'No'}`);
-    if (s.inCall && Array.isArray(s.participants) && s.participants.length) {
-      console.log(`Participantes:         ${s.participants.map((p) => p.username).join(', ')}`);
-    }
+    console.log(`RPC conectado/auth:    ${s.rpcConnected ? 'Sí' : 'No'} / ${s.authorized ? 'Autorizado' : 'Sin autorizar'}`);
+    console.log(`En llamada:            ${s.inCall ? `Sí (${s.channel?.name || 'Canal'})` : 'No'}`);
     if (s.lastError) console.log(`Último aviso Discord:  ${s.lastError}`);
   } else {
     console.log(`App Dock PC (8765):    No detectado o token distinto (HTTP ${live.status || 0}).`);
@@ -161,39 +129,39 @@ function showInstructions() {
   console.log(`  Redirect URI: ${webUrl}`);
   console.log('  Pega tu SPOTIFY_CLIENT_ID en Ajustes -> Spotify -> Guardar -> Música -> Conectar Spotify.');
   console.log('');
-  console.log('--- Discord (Modo Bot Gateway · Sin aprobación RPC) ---');
+  console.log('--- Discord (RPC local · Sin bot) ---');
   console.log(`  Portal:       ${DISCORD_APPS_URL}`);
-  console.log('  1) En tu App -> pestaña "Bot" -> Reset Token y copia el Bot Token.');
-  console.log('  2) Activa "Server Members Intent" (y guarda cambios).');
-  console.log('  3) Invita el bot a tu servidor usando la opción 5 de este menú.');
-  console.log('  4) Configura el Bot Token con la opción 4 de este menú para probarlo en vivo.');
+  console.log('  1) En OAuth2 -> Redirects añade EXACTAMENTE: http://localhost');
+  console.log('  2) Pulsa Reset Secret para ver tu Client Secret.');
+  console.log('  3) Abre Discord Desktop en este PC y usa la opción 4 de este menú.');
   console.log('=========================================\n');
 }
 
-async function configureDiscordBotInteractive(rl) {
+async function configureDiscordRpcInteractive(rl) {
   const store = readAuthStore();
-  console.log('\n--- Configurar y probar Discord Bot Gateway ---');
-  console.log(`Actual Client ID:  ${store.clientId || '(vacío)'}`);
-  console.log(`Actual Bot Token:  ${maskSecret(store.botToken)}`);
-  console.log(`Actual User ID:    ${store.userId || '(auto-detectar)'}`);
+  console.log('\n--- Configurar Discord RPC local (sin bot) ---');
+  console.log(`Actual Client ID:     ${store.clientId ? maskSecret(store.clientId) : '(vacío)'}`);
+  console.log(`Actual Client Secret: ${maskSecret(store.clientSecret)}`);
   console.log('(Pulsa Enter para mantener el valor actual)\n');
 
-  const clientIdInput = (await rl.question('Discord Application / Client ID: ')).trim();
-  const botTokenInput = (await rl.question('Discord Bot Token: ')).trim();
-  const userIdInput = (await rl.question('Tu Discord User ID (opcional, Enter = auto-detectar): ')).trim();
+  const idInput = (await rl.question('Discord Client ID: ')).trim();
+  const secretInput = (await rl.question('Discord Client Secret: ')).trim();
 
-  const next = {
-    clientId: clientIdInput || store.clientId,
-    botToken: botTokenInput || store.botToken,
-    userId: userIdInput || store.userId
-  };
+  const nextClientId = idInput || store.clientId;
+  const nextClientSecret = secretInput || store.clientSecret;
 
-  if (!next.botToken) {
-    console.log('\nFalta el Bot Token. No se guardaron cambios.\n');
+  if (!nextClientId) {
+    console.log('\nFalta el Client ID. No se guardaron cambios.\n');
     return;
   }
 
-  writeAuthStore(next);
+  writeAuthStore({
+    clientId: nextClientId,
+    clientSecret: nextClientSecret,
+    redirectUri: 'http://localhost',
+    botToken: '',
+    tokens: idInput && idInput !== store.clientId ? null : store.tokens
+  });
   console.log('\nGuardado en pc-agent/.discord-auth.json (ignorado por Git).');
 
   const res = await fetchJson(
@@ -202,55 +170,68 @@ async function configureDiscordBotInteractive(rl) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        clientId: next.clientId,
-        botToken: next.botToken,
-        userId: next.userId
+        clientId: nextClientId,
+        clientSecret: nextClientSecret,
+        forceRenew: true
       })
     },
-    10000
+    35000
   );
 
-  if (res.ok && res.data?.mode === 'bot') {
+  if (res.ok) {
     const s = res.data;
-    console.log('App Dock PC actualizado al instante:');
-    console.log(`  Bot conectado:    ${s.authorized ? `Sí (${s.botTag || 'OK'})` : 'No'}`);
-    console.log(`  Servidores:       ${s.guildsCount || 0}`);
-    console.log(`  Canales de voz:   ${s.voiceChannels?.length || 0}`);
-    console.log(`  En llamada ahora: ${s.inCall ? `Sí (${s.channel?.name || ''})` : 'No'}`);
-    if (s.lastError) console.log(`  Aviso:            ${s.lastError}`);
+    console.log('\nResultado de conexión Discord RPC:');
+    console.log(`  RPC conectado:  ${s.rpcConnected ? 'Sí' : 'No'}`);
+    console.log(`  Autorizado:     ${s.authorized ? 'Sí' : 'No'}`);
+    console.log(`  En llamada:     ${s.inCall ? `Sí (${s.channel?.name || 'Canal'})` : 'No'}`);
+    if (s.lastError) console.log(`  Aviso Discord:  ${s.lastError}`);
+    console.log('');
+  } else {
+    console.log(`App Dock PC no está corriendo ahora o devolvió HTTP ${res.status || 0}. Inícialo primero.\n`);
+  }
+}
+
+async function forceRenewDiscordRpc() {
+  console.log('\nProbando / renovando autorización de Discord RPC...');
+  const store = readAuthStore();
+  if (!store.clientId) {
+    console.log('No hay Discord Client ID guardado todavía. Usa primero la opción 4.\n');
+    return;
+  }
+
+  writeAuthStore({ botToken: '' });
+
+  const res = await fetchJson(
+    `${PHONEBOX_BASE}/discord/config`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: store.clientId,
+        clientSecret: store.clientSecret,
+        forceRenew: true
+      })
+    },
+    35000
+  );
+
+  if (res.ok) {
+    const s = res.data;
+    console.log(`  RPC conectado:  ${s.rpcConnected ? 'Sí' : 'No'}`);
+    console.log(`  Autorizado:     ${s.authorized ? 'Sí' : 'No'}`);
+    console.log(`  En llamada:     ${s.inCall ? `Sí (${s.channel?.name || 'Canal'})` : 'No'}`);
+    if (s.lastError) console.log(`  Aviso Discord:  ${s.lastError}`);
     console.log('');
     return;
   }
 
-  console.log('El agente corriendo aún no usa Bot Gateway o está apagado; probando conexión directa...');
-  await testBotLiveDirectly();
-}
-
-async function openBotInviteInteractive(rl) {
-  const store = readAuthStore();
-  let clientId = store.clientId;
-  if (!clientId) {
-    clientId = (await rl.question('\nPega tu Discord Application / Client ID: ')).trim();
-    if (clientId) {
-      writeAuthStore({ clientId });
-    }
-  }
-  if (!clientId) {
-    console.log('Falta el Client ID.\n');
-    return;
-  }
-  const inviteUrl = buildBotInviteUrl(clientId);
-  console.log(`\nAbriendo enlace para invitar el Bot a tu servidor:\n  ${inviteUrl}\n`);
-  openBrowser(inviteUrl);
+  writeAuthStore({ tokens: null, botToken: '' });
+  console.log('Tokens limpiados en pc-agent/.discord-auth.json. Asegúrate de tener App Dock PC activo.\n');
 }
 
 async function main() {
   if (process.argv.includes('--status')) {
     await showStatus();
-    return;
-  }
-  if (process.argv.includes('--test-bot')) {
-    await testBotLiveDirectly();
     return;
   }
 
@@ -263,9 +244,9 @@ async function main() {
     while (true) {
       console.log('1. Ver instrucciones rápidas');
       console.log('2. Abrir Spotify Developer Dashboard');
-      console.log('3. Abrir Discord Developer Portal (Bot)');
-      console.log('4. Configurar y probar Discord Bot Token');
-      console.log('5. Invitar tu Bot de Discord a tu servidor');
+      console.log('3. Abrir Discord Developer Portal (OAuth2)');
+      console.log('4. Configurar Discord RPC local (sin bot: Client ID y Secret)');
+      console.log('5. Forzar renovación / probar autorización Discord RPC');
       console.log('6. Abrir Idea Dock para conectar Spotify');
       console.log('7. Comprobar estado actual en vivo');
       console.log('0. Salir');
@@ -282,14 +263,14 @@ async function main() {
       } else if (choice === '3') {
         const store = readAuthStore();
         const url = store.clientId
-          ? `${DISCORD_APPS_URL}/${encodeURIComponent(store.clientId)}/bot`
+          ? `${DISCORD_APPS_URL}/${encodeURIComponent(store.clientId)}/oauth2`
           : DISCORD_APPS_URL;
         console.log(`\nAbriendo ${url} ...\n`);
         openBrowser(url);
       } else if (choice === '4') {
-        await configureDiscordBotInteractive(rl);
+        await configureDiscordRpcInteractive(rl);
       } else if (choice === '5') {
-        await openBotInviteInteractive(rl);
+        await forceRenewDiscordRpc();
       } else if (choice === '6') {
         const remote = readRemoteConfig();
         const webUrl = remote.githubPagesUrl || FALLBACK_IDEADOCK_URL;
